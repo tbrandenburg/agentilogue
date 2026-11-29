@@ -259,7 +259,7 @@ const SessionRuntime = (props: SessionRuntimeProps) =>
   ) : props.session.runTarget === "opencode:native" ? (
     <OpenCodeNativeSessionRuntime {...props} />
   ) : props.session.runTarget === "ag-ui:http" ? (
-    <AgUiSessionRuntime {...props} />
+    <AgUiSessionRuntime key={props.session.connectionId} {...props} />
   ) : (
     <AiSdkSessionRuntime {...props} />
   );
