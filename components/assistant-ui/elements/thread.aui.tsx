@@ -106,8 +106,8 @@ const reasoningDuration = (timing: ThreadGroupPart["timing"]) =>
 
 /**
  * Optional component overrides for the thread. `AssistantMessage` and
- * `Welcome` replace whole sections; the remaining slots override how the
- * assistant message renders tool calls and part groups. Tool UIs registered
+ * `Welcome` replace whole sections; the message slots override tool calls,
+ * part groups, and the pending indicator. Tool UIs registered
  * by name (toolkit `render`, `useAssistantDataUI`) take precedence over
  * `ToolFallback`. When `TaskGroup` is set, tool calls that carry a nested
  * conversation and have no registered UI render through it instead of the
@@ -118,6 +118,7 @@ const reasoningDuration = (timing: ThreadGroupPart["timing"]) =>
 export type ThreadComponents = {
   AssistantMessage?: ComponentType | undefined;
   Welcome?: ComponentType | undefined;
+  Indicator?: ComponentType | undefined;
   ToolFallback?: ToolCallMessagePartComponent | undefined;
   ToolGroup?: ComponentType<PropsWithChildren<{ group: ThreadGroupPart }>> | undefined;
   ReasoningGroup?: ComponentType<PropsWithChildren<{ group: ThreadGroupPart }>> | undefined;
@@ -645,6 +646,7 @@ const MessageError: FC = () => {
 
 const AssistantMessage: FC = () => {
   const {
+    Indicator,
     ToolFallback: ToolFallbackComponent = ToolFallback,
     ToolGroup,
     ReasoningGroup,
@@ -713,7 +715,9 @@ const AssistantMessage: FC = () => {
                   </div>
                 );
               case "indicator":
-                return (
+                return Indicator ? (
+                  <Indicator />
+                ) : (
                   <span
                     data-slot="aui_assistant-message-indicator"
                     className="animate-pulse font-sans"
