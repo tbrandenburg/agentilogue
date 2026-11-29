@@ -7,6 +7,7 @@ import { runTargets, type RunTargetId } from "@/lib/run-target";
 import { useAuiState } from "@assistant-ui/react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { NativeSelection } from "@/lib/native-selection";
+import { AgentConnectionsDialog, useExternalConnections } from "@/components/agent-connections";
 
 export type SessionControlsConfig = NativeSelection & {
   projectName: string;
@@ -15,6 +16,7 @@ export type SessionControlsConfig = NativeSelection & {
   model?: string;
   nativeSessionId?: string;
   codexProjectName?: string;
+  connectionId?: string;
 };
 type Props = {
   config: SessionControlsConfig;
@@ -121,6 +123,9 @@ export function SessionControls({
   onChange,
 }: Props) {
   const hasMessages = useAuiState((state) => state.thread.messages.length > 0);
+  const isRunning = useAuiState((state) => state.thread.isRunning);
+  const external = useExternalConnections();
+  const locked = hasMessages || isRunning || Boolean(config.nativeSessionId);
   const isNative = config.runTarget === "opencode:native";
   const nativeLocked = hasMessages || Boolean(config.nativeSessionId);
   const projectName =
@@ -137,8 +142,10 @@ export function SessionControls({
       </span>
       <Picker
         label="Run with"
-        value={config.runTarget ?? "none"}
-        disabled={hasMessages || (isNative && nativeLocked)}
+        value={
+          config.connectionId ? `external:${config.connectionId}` : (config.runTarget ?? "none")
+        }
+        disabled={locked || (isNative && nativeLocked)}
         hint={
           hasOpenCodeNative === false && nativeOpenCodeReason
             ? `opencode · Native unavailable: ${nativeOpenCodeReason}`
@@ -147,18 +154,25 @@ export function SessionControls({
               : undefined
         }
         formatValue={(value) =>
-          value === "none"
-            ? "None"
-            : (runTargets.find((runTarget) => runTarget.id === value)?.label ?? value)
+          value.startsWith("external:")
+            ? (external?.connections.find((connection) => `external:${connection.id}` === value)
+                ?.name ?? "External agent")
+            : value === "none"
+              ? "None"
+              : (runTargets.find((runTarget) => runTarget.id === value)?.label ?? value)
         }
-        onValueChange={(value) =>
+        onValueChange={(value) => {
+          if (locked) return;
+          const connection = external?.connections.find((item) => `external:${item.id}` === value);
+          if (value.startsWith("external:") && !connection) return;
           onChange({
-            runTarget: value === "none" ? null : (value as RunTargetId),
+            runTarget: connection ? "ag-ui:http" : value === "none" ? null : (value as RunTargetId),
+            connectionId: connection?.id,
             model: undefined,
             nativeModel: undefined,
             nativeAgent: undefined,
-          })
-        }
+          });
+        }}
       >
         <Option value="none">None</Option>
         {runTargets.map((runTarget) => (
@@ -180,7 +194,17 @@ export function SessionControls({
             {runTarget.label}
           </Option>
         ))}
+        {external?.connections.map((connection) => (
+          <Option
+            key={connection.id}
+            value={`external:${connection.id}`}
+            disabled={!external.available}
+          >
+            {connection.name} · AG-UI
+          </Option>
+        ))}
       </Picker>
+      {external?.available && !locked && <AgentConnectionsDialog />}
       {providerControls}
     </div>
   );
