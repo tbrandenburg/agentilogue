@@ -15,13 +15,21 @@ export function isAgentEndpoint(value: string) {
   return !url.username && !url.password && !url.hash && !url.search;
 }
 
-const connectionSchema = z.object({
-  id: z.string().uuid(),
-  name: z.string().trim().min(1).max(80),
-  protocol: z.literal("ag-ui"),
-  url: z.string().trim().max(2048).refine(isAgentEndpoint),
-  authType: z.enum(["none", "bearer"]),
-});
+export function isA2ABaseUrl(value: string) {
+  return isAgentEndpoint(value) && new URL(value).pathname === "/";
+}
+
+export const protocolLabel = (protocol: "ag-ui" | "a2a") => (protocol === "a2a" ? "A2A" : "AG-UI");
+
+const connectionSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: z.string().trim().min(1).max(80),
+    protocol: z.enum(["ag-ui", "a2a"]),
+    url: z.string().trim().max(2048).refine(isAgentEndpoint),
+    authType: z.enum(["none", "bearer"]),
+  })
+  .refine((value) => value.protocol !== "a2a" || isA2ABaseUrl(value.url));
 
 export type AgentConnection = z.infer<typeof connectionSchema>;
 

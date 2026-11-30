@@ -10,6 +10,7 @@
         "@ai-sdk/openai": "^4.0.66",
         "@assistant-ui/ai-sdk": "0.0.20",
         "@assistant-ui/react": "0.15.38",
+        "@assistant-ui/react-a2a": "0.2.54",
         "@assistant-ui/react-ag-ui": "0.1.12",
         "@assistant-ui/react-markdown": "0.14.26",
         "@assistant-ui/react-opencode": "0.2.30",
@@ -86,6 +87,8 @@
     "@assistant-ui/next": ["@assistant-ui/next@0.0.26", "", { "dependencies": { "@assistant-ui/x-generative-compiler": "^0.0.22" } }, "sha512-QosivmNo6a4gAtrvY4tYLyBB5lPDa66a197y+I8RZijNVkNtvthAaobtuZkTwwR93mMT7qUtclAvdlUTQx+QEQ=="],
 
     "@assistant-ui/react": ["@assistant-ui/react@0.15.38", "", { "dependencies": { "@assistant-ui/core": "^0.3.38", "@assistant-ui/store": "^0.3.25", "@assistant-ui/tap": "^0.9.27", "assistant-cloud": "^0.2.13", "assistant-stream": "^0.3.59", "radix-ui": "^1.8.1", "react-textarea-autosize": "^8.5.9", "safe-content-frame": "^0.0.34", "zod": "^4.6.7", "zustand": "^5.0.16" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^18 || ^19", "react-dom": "^18 || ^19" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-al1L1rkafRZLuHSz+ZtHOtDC8kjmTYvWvmp6bulbLGvbEqQLdf4Q7rHAOdU9lkXEYuhPbwyngIncRIbfYP090g=="],
+
+    "@assistant-ui/react-a2a": ["@assistant-ui/react-a2a@0.2.54", "", { "dependencies": { "@assistant-ui/core": "^0.3.38", "@assistant-ui/generative-ui": "^0.0.12", "assistant-stream": "^0.3.59" }, "peerDependencies": { "@assistant-ui/store": "^0.3.25", "@assistant-ui/tap": "^0.9.27", "@types/react": "*", "react": "^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-54+Hj4JRuQugxEJdiEv+phsbzs1QUGyF9Pfl3wqwGdk9S7d5qnq/Jl9XI9qp19YwczfeOkHkQaMQMwgrBDfezA=="],
 
     "@assistant-ui/react-ag-ui": ["@assistant-ui/react-ag-ui@0.1.12", "", { "dependencies": { "@ag-ui/client": "^1.0.3", "@assistant-ui/core": "^0.3.38", "@assistant-ui/generative-ui": "^0.0.12", "assistant-stream": "^0.3.59", "fast-json-patch": "^3.1.1" }, "peerDependencies": { "@assistant-ui/store": "^0.3.25", "@assistant-ui/tap": "^0.9.27", "@types/react": "*", "react": "^18 || ^19", "zod": "^4.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-nzSY7wdulqDai5gfDrMT6YKfxYUH0q0cCfjZLyoPwxwQy9E142j5HaMUXTtgpRvzhb83p6abgHgoYB1i45Hyvg=="],
 

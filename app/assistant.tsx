@@ -21,7 +21,7 @@ import { parseStoredNativeSessions, serializeNativeSessions } from "@/lib/native
 import type { NativeSelection } from "@/lib/native-selection";
 import { AGENT_THREAD_COMPONENTS, OpenCodeSessionRuntime } from "./opencode-session";
 import { OpenCodeNativeSessionRuntime } from "./opencode-native-session";
-import { AgUiSessionRuntime } from "./ag-ui-session";
+import { ExternalAgentSessionRuntime } from "./external-agent-session";
 import { ExternalConnectionsProvider } from "@/components/agent-connections";
 
 type ChatSession = NativeSelection & {
@@ -258,8 +258,8 @@ const SessionRuntime = (props: SessionRuntimeProps) =>
     <OpenCodeSessionRuntime {...props} />
   ) : props.session.runTarget === "opencode:native" ? (
     <OpenCodeNativeSessionRuntime {...props} />
-  ) : props.session.runTarget === "ag-ui:http" ? (
-    <AgUiSessionRuntime key={props.session.connectionId} {...props} />
+  ) : props.session.runTarget === "ag-ui:http" || props.session.runTarget === "a2a:http" ? (
+    <ExternalAgentSessionRuntime key={props.session.connectionId} {...props} />
   ) : (
     <AiSdkSessionRuntime {...props} />
   );

@@ -6,7 +6,8 @@ export type RunTargetId =
   | "codex:cli"
   | "claude-code:cli"
   | "github-copilot:cli"
-  | "ag-ui:http";
+  | "ag-ui:http"
+  | "a2a:http";
 
 export type RunTargetDefinition = {
   id: RunTargetId;
