@@ -26,10 +26,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ag-ui/client": "1.0.3",
     "@agentclientprotocol/sdk": "1.7.0",
     "@ai-sdk/openai": "^4.0.66",
     "@assistant-ui/ai-sdk": "0.0.20",
     "@assistant-ui/react": "0.15.38",
+    "@assistant-ui/react-ag-ui": "0.1.12",
     "@assistant-ui/react-markdown": "0.14.26",
     "@assistant-ui/react-opencode": "0.2.30",
     "@base-ui/react": "^1.9.0",

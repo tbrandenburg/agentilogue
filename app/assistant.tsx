@@ -21,6 +21,8 @@ import { parseStoredNativeSessions, serializeNativeSessions } from "@/lib/native
 import type { NativeSelection } from "@/lib/native-selection";
 import { AGENT_THREAD_COMPONENTS, OpenCodeSessionRuntime } from "./opencode-session";
 import { OpenCodeNativeSessionRuntime } from "./opencode-native-session";
+import { AgUiSessionRuntime } from "./ag-ui-session";
+import { ExternalConnectionsProvider } from "@/components/agent-connections";
 
 type ChatSession = NativeSelection & {
   id: string;
@@ -31,6 +33,7 @@ type ChatSession = NativeSelection & {
   model?: string;
   nativeSessionId?: string;
   codexProjectName?: string;
+  connectionId?: string;
 };
 
 const THREAD_COMPONENTS: ThreadComponents = AGENT_THREAD_COMPONENTS;
@@ -159,83 +162,87 @@ export const Assistant = ({
   }
 
   return (
-    <main className="h-dvh px-3 pt-2 md:px-6">
-      {storageUnavailable ? (
-        <p role="alert" className="mx-auto mb-2 max-w-4xl text-xs text-destructive">
-          Native session reload recovery is unavailable in this browser tab.
-        </p>
-      ) : null}
-      <Tabs.Root
-        value={activeId}
-        onValueChange={(value) => setActiveId(String(value))}
-        className="h-full"
-      >
-        <div className="mx-auto flex h-10 w-full max-w-4xl items-center gap-1 border-b border-border/60">
-          <Tabs.List
-            aria-label="Chat sessions"
-            className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-          >
+    <ExternalConnectionsProvider
+      boundIds={sessions.flatMap((session) => (session.connectionId ? [session.connectionId] : []))}
+    >
+      <main className="h-dvh px-3 pt-2 md:px-6">
+        {storageUnavailable ? (
+          <p role="alert" className="mx-auto mb-2 max-w-4xl text-xs text-destructive">
+            Native session reload recovery is unavailable in this browser tab.
+          </p>
+        ) : null}
+        <Tabs.Root
+          value={activeId}
+          onValueChange={(value) => setActiveId(String(value))}
+          className="h-full"
+        >
+          <div className="mx-auto flex h-10 w-full max-w-4xl items-center gap-1 border-b border-border/60">
+            <Tabs.List
+              aria-label="Chat sessions"
+              className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+            >
+              {sessions.map((session) => (
+                <div key={session.id} className="flex h-8 shrink-0 items-center rounded-t-md">
+                  <Tabs.Tab
+                    value={session.id}
+                    className="max-w-32 truncate rounded-t-md px-3 text-sm text-muted-foreground data-[active]:bg-muted/60 data-[active]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {session.title}
+                  </Tabs.Tab>
+                  <button
+                    type="button"
+                    aria-label={
+                      runningIds.includes(session.id)
+                        ? `Cannot close ${session.title} while a response is running`
+                        : `Close ${session.title}`
+                    }
+                    disabled={sessions.length === 1 || runningIds.includes(session.id)}
+                    onClick={() => closeSession(session.id)}
+                    title={
+                      runningIds.includes(session.id)
+                        ? "Cannot close while a response is running"
+                        : "Close session"
+                    }
+                    className={`px-2 text-muted-foreground/70 hover:text-foreground disabled:cursor-not-allowed disabled:text-muted-foreground/35 ${sessions.length === 1 ? "hidden" : ""}`}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </Tabs.List>
+            <button
+              type="button"
+              onClick={addSession}
+              aria-label="New session"
+              title="New session"
+              className="size-8 shrink-0 rounded-md text-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              +
+            </button>
+          </div>
+          <div className="mx-auto h-[calc(100%-2.5rem)] max-w-4xl">
             {sessions.map((session) => (
-              <div key={session.id} className="flex h-8 shrink-0 items-center rounded-t-md">
-                <Tabs.Tab
-                  value={session.id}
-                  className="max-w-32 truncate rounded-t-md px-3 text-sm text-muted-foreground data-[active]:bg-muted/60 data-[active]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {session.title}
-                </Tabs.Tab>
-                <button
-                  type="button"
-                  aria-label={
-                    runningIds.includes(session.id)
-                      ? `Cannot close ${session.title} while a response is running`
-                      : `Close ${session.title}`
-                  }
-                  disabled={sessions.length === 1 || runningIds.includes(session.id)}
-                  onClick={() => closeSession(session.id)}
-                  title={
-                    runningIds.includes(session.id)
-                      ? "Cannot close while a response is running"
-                      : "Close session"
-                  }
-                  className={`px-2 text-muted-foreground/70 hover:text-foreground disabled:cursor-not-allowed disabled:text-muted-foreground/35 ${sessions.length === 1 ? "hidden" : ""}`}
-                >
-                  ×
-                </button>
-              </div>
+              <Tabs.Panel key={session.id} value={session.id} keepMounted className="h-full">
+                <SessionRuntime
+                  session={{ ...session, codexProjectName }}
+                  hasCodexApi={hasCodexApi}
+                  hasOpenAIKey={hasOpenAIKey}
+                  hasOpenCodeApi={hasOpenCodeApi}
+                  nativeOpenCode={nativeOpenCode}
+                  isActive={activeId === session.id}
+                  onUpdate={(update) => updateSession(session.id, update)}
+                  onRunningChange={updateRunning}
+                />
+              </Tabs.Panel>
             ))}
-          </Tabs.List>
-          <button
-            type="button"
-            onClick={addSession}
-            aria-label="New session"
-            title="New session"
-            className="size-8 shrink-0 rounded-md text-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            +
-          </button>
-        </div>
-        <div className="mx-auto h-[calc(100%-2.5rem)] max-w-4xl">
-          {sessions.map((session) => (
-            <Tabs.Panel key={session.id} value={session.id} keepMounted className="h-full">
-              <SessionRuntime
-                session={{ ...session, codexProjectName }}
-                hasCodexApi={hasCodexApi}
-                hasOpenAIKey={hasOpenAIKey}
-                hasOpenCodeApi={hasOpenCodeApi}
-                nativeOpenCode={nativeOpenCode}
-                isActive={activeId === session.id}
-                onUpdate={(update) => updateSession(session.id, update)}
-                onRunningChange={updateRunning}
-              />
-            </Tabs.Panel>
-          ))}
-        </div>
-      </Tabs.Root>
-    </main>
+          </div>
+        </Tabs.Root>
+      </main>
+    </ExternalConnectionsProvider>
   );
 };
 
-type SessionRuntimeProps = {
+export type SessionRuntimeProps = {
   hasCodexApi?: boolean;
   session: ChatSession;
   hasOpenAIKey: boolean;
@@ -251,6 +258,8 @@ const SessionRuntime = (props: SessionRuntimeProps) =>
     <OpenCodeSessionRuntime {...props} />
   ) : props.session.runTarget === "opencode:native" ? (
     <OpenCodeNativeSessionRuntime {...props} />
+  ) : props.session.runTarget === "ag-ui:http" ? (
+    <AgUiSessionRuntime key={props.session.connectionId} {...props} />
   ) : (
     <AiSdkSessionRuntime {...props} />
   );
