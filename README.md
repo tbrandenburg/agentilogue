@@ -1,12 +1,12 @@
 # agentilogue
 
-**A minimal chat UI for AI models today, with opt-in local agent runtimes.**
+**A minimal chat UI for AI models and agents, with opt-in local runtimes and external agent connections.**
 
 ![agentilogue chat showing a multiturn conversation](docs/assets/agentilogue-chat.png)
 
 agentilogue is an open-source chat app built with [Next.js](https://nextjs.org/) and [assistant-ui](https://github.com/assistant-ui/assistant-ui). It keeps the conversation experience focused while allowing different backends.
 
-> **Status:** Early development. AI SDK + OpenAI and opencode ACP are supported. opencode · Native is **Supported for trusted-local use (opt-in)**: one trusted user on one machine, with both app and opencode server bound to loopback and HTTP Basic authentication required on the opencode server. Remote or multi-user hosting is unsupported. The upstream adapter API remains experimental. See [native known issues and recovery](/docs/opencode-native-known-issues.md).
+> **Status:** Early development. AI SDK + OpenAI and opencode ACP are supported. opencode · Native is **Supported for trusted-local use (opt-in)**: one trusted user on one machine, with both app and opencode server bound to loopback and HTTP Basic authentication required on the opencode server. Remote or multi-user hosting is unsupported. The upstream adapter API remains experimental. See [native known issues and recovery](/docs/opencode-native-known-issues.md). Codex ACP is opt-in. AG-UI and A2A connections are implemented but **experimental**, pending backend-specific browser and lifecycle acceptance; only trusted-local loopback HTTP connections are in scope.
 
 ## What it does
 
@@ -14,6 +14,7 @@ agentilogue is an open-source chat app built with [Next.js](https://nextjs.org/)
 - Offers opt-in Codex ACP text, tools, approvals and Stop using the same conversation surface.
 - Offers opt-in local agent sessions through opencode ACP.
 - Supports opt-in native opencode conversations for one trusted local user.
+- Connects to external AG-UI and A2A agents through maintained assistant-ui adapters, using named endpoint profiles configured in the UI.
 - Keeps chat UI separate from backend execution, with session tabs and provider-specific controls.
 
 The primary model-chat path is:
@@ -22,7 +23,7 @@ The primary model-chat path is:
 assistant-ui → useChatRuntime → /api/chat → Vercel AI SDK → OpenAI
 ```
 
-AI SDK transcripts are in-memory and are not persisted. Native opencode session mappings live in the current browser tab's `sessionStorage`; the opencode password stays in memory and must be entered again after reload. Chat tabs are not project-isolation or sandbox boundaries.
+AI SDK transcripts are in-memory and are not persisted. Native opencode session mappings live in the current browser tab's `sessionStorage`; the opencode password stays in memory and must be entered again after reload. External AG-UI and A2A connection metadata is stored in browser local storage when available; bearer tokens and conversation state are memory-only. Chat tabs are not project-isolation or sandbox boundaries.
 
 ## Quick start
 
@@ -38,7 +39,7 @@ bun run setup
 
 These minimum versions address the eMudhra certificate compromise in the [Node.js security release](https://nodejs.org/en/blog/release/v24.22.1) and [Bun advisory](https://github.com/oven-sh/bun/security/advisories/GHSA-26q8-h657-pf84). The checks verify versions, not effective trust configuration. Assess custom CA stores and external agent binaries separately; update deployment runtimes and images, rebuild embedded runtimes where applicable, and restart affected processes after updates.
 
-Create `.env.local` in the project root:
+For the optional AI SDK + OpenAI path, create `.env.local` in the project root:
 
 ```env
 OPENAI_API_KEY=your-api-key
@@ -94,12 +95,33 @@ Read [native known issues, support limits, and recovery](/docs/opencode-native-k
 
 Codex is disabled by default. Install the pinned adapter and Codex runtime separately, then configure the trusted-local server's executable, project directory and API key. No browser login or credential settings are added. See [Codex setup and limits](/docs/codex-acp.md).
 
+## External agent connections (experimental)
+
+Start a compatible AG-UI or A2A backend separately, bound to loopback. No OpenAI API key or additional environment variables are required by agentilogue for these connections; configure model credentials on the backend itself.
+
+1. Open a fresh chat and choose **Agents** beside **Run with**.
+2. Select **Add agent**, choose the protocol, enter a name and URL, and select None or Bearer token authentication. Save the profile.
+3. Select the named agent under **Run with**. Enter its bearer token when prompted.
+
+| Protocol | Example URL                   | Backend requirement                                                                      |
+| -------- | ----------------------------- | ---------------------------------------------------------------------------------------- |
+| AG-UI    | `http://127.0.0.1:8000/agent` | AG-UI HTTP endpoint accepting JSON POST and returning SSE                                |
+| A2A      | `http://127.0.0.1:9999`       | A2A 1.0 HTTP+JSON on the configured origin; Agent Card at `/.well-known/agent-card.json` |
+
+Both use direct browser connections and the official assistant-ui runtimes, not a server proxy. Run the app and backend on loopback; configure the backend to allow only the actual app origin (for example `http://localhost:3000`) and authorize requests. Loopback and CORS are not authentication. Do not expose an unauthenticated privileged backend or use these lanes for remote/shared hosting. Redirects, URL credentials, query strings, and ambient cookies are disallowed. The selected backend receives conversation content and owns model/tool execution.
+
+Saved profiles can be reused across chats, but conversations and credentials are not restored on reload. Close chats using a profile before editing or removing it. Stop or a transport error can leave backend execution **unknown**; check the backend before starting another chat. Real backend interoperability, approvals/interrupts, task continuation and recovery remain subject to separate acceptance.
+
+See [AG-UI setup and limits](docs/ag-ui.md) and [A2A setup and limits](docs/a2a.md).
+
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md) — integration lanes and boundaries.
 - [Agent contracts](docs/CONTRACTS.md) — provider-neutral backend contract.
 - [opencode ACP API](docs/opencode-agent-api.md) — security and API behavior.
 - [Codex ACP setup](/docs/codex-acp.md) — pinned executable, server-only authentication and limitations.
+- [AG-UI connections](docs/ag-ui.md) — endpoint setup and experimental limits.
+- [A2A connections](docs/a2a.md) — Agent Card discovery, supported binding and limits.
 - [Development guidance](AGENTS.md) — project principles and workflows.
 
 ## Contributing

@@ -6,4 +6,4 @@ The initial boundary is loopback HTTP for both app and backend. Configure the ba
 
 Connection metadata is stored in browser local storage when available. Tokens and conversations are memory-only; reload does not resume a conversation. A selected connection cannot be edited or removed while any open tab references it. Close those tabs first. The backend owns model and tool execution. Stop aborts the HTTP transport, not proof of backend cancellation. After error or Stop the tab reports an unknown backend outcome and disables new sends; verify the backend before starting a new chat. Do not rely on arbitrary interrupts, durable resume, approvals, attachments or generative UI without separate backend-specific acceptance.
 
-The app uses the stock Thread and existing ComposerExtra slot. A future A2A connection can extend the connection type and dialog, with its own maintained client and runtime. See issues #81 and #82.
+The app uses the stock Thread and existing ComposerExtra slot. [A2A connections](a2a.md) reuse the same connection type and dialog with their own maintained client and runtime. See issues #81 and #82 for acceptance criteria.

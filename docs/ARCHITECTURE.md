@@ -41,6 +41,10 @@ flowchart TB
     API --> PORT["AgentProvider → opencode ACP"]
     ROOT --> NATIVE["useOpenCodeRuntime · trusted-local opt-in"]
     NATIVE --> UPSTREAM["authenticated loopback opencode SDK/server"]
+    ROOT --> AGUI["useAgUiRuntime · experimental"]
+    AGUI --> AGENT["HttpAgent → configured loopback AG-UI endpoint"]
+    ROOT --> A2A["useA2ARuntime · experimental"]
+    A2A --> A2ASERVER["A2AClient → configured loopback A2A server"]
 ```
 
 AI SDK and opencode ACP remain supported. Native opencode is **Supported for trusted-local use (opt-in)**, directly using the maintained adapter against a Basic-auth-protected loopback server. The contract covers one trusted user on one machine, exact configured app origin, and that user's projects/sessions sharing one trust scope. It does not cover remote/shared hosting, project ACLs, filesystem sandboxing, or arbitrary external clients. The upstream adapter API remains experimental; adapter `0.2.30` and SDK/server `1.18.35` are the tested native pair, not a promise about later releases.
@@ -52,6 +56,8 @@ The ACP browser adapter uses app-owned start/control requests and independently 
 Our `Thread` and its assistant-ui runtime interface remain stable even when the native transport, runtime hook and server API differ.
 
 ## Direct framework adapters
+
+AG-UI and A2A are implemented experimental direct-browser lanes sharing the app-owned external connection dialog, validated profile storage and per-session in-memory credentials. Their clients and runtime lifecycles remain separate. Both require trusted-local loopback HTTP and backend authorization/origin policy; A2A additionally checks the advertised 1.0 HTTP+JSON interface on the configured origin. No server proxy, persisted credentials or conversation recovery is provided. Backend-specific browser and lifecycle acceptance is outstanding. See [AG-UI](ag-ui.md) and [A2A](a2a.md).
 
 Where a maintained upstream runtime fits, use its public adapter without converting native messages back through our provider-neutral run model. Examples include assistant-ui's `useOpenCodeRuntime`, `usePiRuntime`, `useAgUiRuntime` and `useA2ARuntime`. Upstream integrations may use `useExternalStoreRuntime` internally; that is their implementation detail, not a requirement to add our own `AgentProvider`.
 
