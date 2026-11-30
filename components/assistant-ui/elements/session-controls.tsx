@@ -8,6 +8,7 @@ import { useAuiState } from "@assistant-ui/react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { NativeSelection } from "@/lib/native-selection";
 import { AgentConnectionsDialog, useExternalConnections } from "@/components/agent-connections";
+import { protocolLabel } from "@/lib/agent-connection";
 
 export type SessionControlsConfig = NativeSelection & {
   projectName: string;
@@ -166,7 +167,13 @@ export function SessionControls({
           const connection = external?.connections.find((item) => `external:${item.id}` === value);
           if (value.startsWith("external:") && !connection) return;
           onChange({
-            runTarget: connection ? "ag-ui:http" : value === "none" ? null : (value as RunTargetId),
+            runTarget: connection
+              ? connection.protocol === "a2a"
+                ? "a2a:http"
+                : "ag-ui:http"
+              : value === "none"
+                ? null
+                : (value as RunTargetId),
             connectionId: connection?.id,
             model: undefined,
             nativeModel: undefined,
@@ -200,7 +207,7 @@ export function SessionControls({
             value={`external:${connection.id}`}
             disabled={!external.available}
           >
-            {connection.name} · AG-UI
+            {connection.name} · {protocolLabel(connection.protocol)}
           </Option>
         ))}
       </Picker>

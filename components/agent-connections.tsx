@@ -7,6 +7,7 @@ import {
   isLocalAgentOrigin,
   parseAgentConnection,
   parseAgentConnections,
+  protocolLabel,
   serializeAgentConnections,
   type AgentConnection,
 } from "@/lib/agent-connection";
@@ -91,7 +92,7 @@ export function AgentConnectionsDialog() {
         {external.connections.map((connection) => (
           <div key={connection.id} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate" title={connection.url}>
-              {connection.name} · AG-UI
+              {connection.name} · {protocolLabel(connection.protocol)}
             </span>
             <Button
               type="button"
@@ -142,7 +143,7 @@ export function AgentConnectionsDialog() {
               const connection = parseAgentConnection(draft);
               if (!connection) {
                 setError(
-                  "Enter a name and a local HTTP endpoint without credentials, query or fragment.",
+                  "Enter a name and local HTTP URL without credentials, query or fragment. A2A requires a server origin without a path.",
                 );
                 return;
               }
@@ -156,6 +157,25 @@ export function AgentConnectionsDialog() {
             }}
           >
             <label>
+              Protocol
+              <select
+                className={inputClass}
+                value={draft.protocol}
+                onChange={(event) => {
+                  const protocol = event.target.value === "a2a" ? "a2a" : "ag-ui";
+                  setDraft({
+                    ...draft,
+                    protocol,
+                    url:
+                      protocol === "a2a" ? "http://127.0.0.1:9999" : "http://127.0.0.1:8000/agent",
+                  });
+                }}
+              >
+                <option value="ag-ui">AG-UI</option>
+                <option value="a2a">A2A</option>
+              </select>
+            </label>
+            <label>
               Name
               <input
                 className={inputClass}
@@ -165,7 +185,7 @@ export function AgentConnectionsDialog() {
               />
             </label>
             <label>
-              Endpoint URL
+              {draft.protocol === "a2a" ? "Server origin" : "Endpoint URL"}
               <input
                 className={inputClass}
                 type="url"
