@@ -10,14 +10,21 @@ import {
 } from "@assistant-ui/react-a2a";
 import { useEffect, useMemo, useState } from "react";
 import { agentFetchOptions, agentHeaders } from "@/lib/agent-connection";
+import { withArtifactText } from "@/lib/a2a-artifact-text";
 import { supportsA2ACard } from "@/lib/a2a-connection";
 import { ExternalAgentThread, type ExternalSessionProps } from "./external-agent-session";
+
+class ArtifactTextClient extends A2AClient {
+  override streamMessage(...args: Parameters<A2AClient["streamMessage"]>) {
+    return withArtifactText(super.streamMessage(...args));
+  }
+}
 
 export function ConnectedA2A(props: ExternalSessionProps) {
   const { connection, token } = props;
   const client = useMemo(
     () =>
-      new A2AClient({
+      new ArtifactTextClient({
         baseUrl: connection.url,
         headers: agentHeaders(token),
         fetchOptions: agentFetchOptions,
