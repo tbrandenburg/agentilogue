@@ -1,4 +1,4 @@
-.PHONY: format lint test build release assistant-ui-upstream-check
+.PHONY: format lint test build release publish assistant-ui-upstream-check
 
 format:
 	bun run format
@@ -18,5 +18,9 @@ assistant-ui-upstream-check:
 release:
 	@case "$(BUMP)" in MAJOR|MINOR|PATCH) ;; *) printf 'Usage: make release BUMP=MAJOR|MINOR|PATCH\n' >&2; exit 2 ;; esac
 	@test -z "$$(git status --porcelain)" || { printf 'Release requires a clean working tree.\n' >&2; exit 2; }
-	bun pm version "$(shell printf '%s' "$(BUMP)" | tr '[:upper:]' '[:lower:]')"
-	gh release create "v$$(bun -e 'console.log(require("./package.json").version)')" --generate-notes
+	@case "$(BUMP)" in MAJOR) bump=major ;; MINOR) bump=minor ;; PATCH) bump=patch ;; esac; bun pm version "$$bump"
+	git push origin HEAD "refs/tags/v$$(bun -e 'console.log(require("./package.json").version)')"
+	gh release create "v$$(bun -e 'console.log(require("./package.json").version)')" --verify-tag --generate-notes
+
+publish:
+	npm publish

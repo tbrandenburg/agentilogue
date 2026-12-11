@@ -1,10 +1,23 @@
 {
   "name": "agentilogue",
   "version": "0.2.5",
-  "private": true,
+  "bin": {
+    "agentilogue": "./bin/agentilogue.cjs"
+  },
+  "files": [
+    "bin",
+    ".next/server",
+    ".next/static",
+    ".next/*.json",
+    ".next/BUILD_ID",
+    ".next/package.json",
+    ".next/prerender-manifest.json",
+    ".next/routes-manifest.json",
+    "public"
+  ],
   "scripts": {
     "setup": "node scripts/check-runtimes.cjs && bun install --frozen-lockfile",
-    "preinstall": "node scripts/check-runtimes.cjs",
+    "prepack": "bun run build",
     "predev": "node scripts/check-runtimes.cjs",
     "dev": "next dev --turbopack --hostname 127.0.0.1",
     "prebuild": "node scripts/check-runtimes.cjs",
@@ -43,7 +56,7 @@
     "cmdk": "^1.1.1",
     "cn": "^0.3.0",
     "lucide-react": "^1.75.0",
-    "next": "^16.4.6",
+    "next": "16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "remark-gfm": "^4.0.1",
