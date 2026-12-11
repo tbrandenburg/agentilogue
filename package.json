@@ -1,6 +1,6 @@
 {
   "name": "agentilogue",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "bin": {
     "agentilogue": "./bin/agentilogue.cjs"
   },
