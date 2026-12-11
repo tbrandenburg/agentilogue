@@ -2,7 +2,7 @@
 
 Copied-source drift is checked offline by `bun run assistant-ui:drift-check`.
 The machine-readable baseline in [assistant-ui-source.json](assistant-ui-source.json)
-tracks 19 verified copied registry components and support helpers, including `attachment.aui.tsx`,
+tracks 21 verified copied registry components and support helpers, including `attachment.aui.tsx`,
 `tool-fallback.aui.tsx`, and `model-selector.tsx`. The two session-control
 components are app-owned. Do not infer ownership from filenames or `.aui` suffixes:
 inventory each local element against the pinned registry source.
@@ -15,7 +15,7 @@ Verify exact upstream blobs when explicitly refreshing the baseline, as describe
 in the release procedure below.
 
 The copied elements are sourced from `assistant-ui/assistant-ui` at
-`@assistant-ui/react@0.15.38` (tag commit `d640d5107d1e12d90047768d2bc6ff6ffbfd0e4b`).
+`@assistant-ui/react@0.15.40` (tag commit `49576871e4c83e55296ea9513da8532d8b50f76b`).
 Each manifest entry records its exact registry path and Git blob SHA. Do not
 refresh these files from the live registry or `main`.
 
@@ -29,23 +29,32 @@ sources and manifest together when intentionally adopting a released change.
 The existing `bun run assistant-ui:drift-check` separately checks local copies.
 The maintainer must require `assistant-ui upstream diff` in main branch rules.
 
-The exact package baseline is `@assistant-ui/react@0.15.38`,
-`@assistant-ui/ai-sdk@0.0.20`, `@assistant-ui/react-markdown@0.14.26`, and
-`@assistant-ui/next@0.0.26`.
+The exact package baseline is `@assistant-ui/react@0.15.40`,
+`@assistant-ui/ai-sdk@0.0.21`, `@assistant-ui/react-markdown@0.14.27`, and
+`@assistant-ui/next@0.0.27`.
 
 The trusted-local native opencode lane separately pins the upstream experimental adapter
 `@assistant-ui/react-opencode@0.2.30` and `@opencode-ai/sdk@1.18.35`.
-Root overrides pin `@assistant-ui/core@0.3.38`, `@assistant-ui/store@0.3.25`,
-and `@assistant-ui/tap@0.9.27`; `assistant-stream` is pinned and overridden
-to one shared `0.3.59` version.
+Root overrides pin `@assistant-ui/core@0.3.40`, `@assistant-ui/store@0.3.26`,
+and `@assistant-ui/tap@0.9.28`; `assistant-stream` is pinned and overridden
+to one shared `0.3.60` version. `@assistant-ui/react-a2a@0.2.54` and
+`@assistant-ui/react-ag-ui@0.1.12` stay unchanged (their peer ranges accept the new tap/store).
 The adapter upgrade removed the app's temporary title-request workaround and
 its dedicated tests. Browser evidence for `0.2.30` confirms generated server
 titles match official thread metadata/list-item titles and restore after reload,
 with zero summarize requests or native HTTP 400 responses observed.
 The same-mount recovery failure and prior `0.2.29` evidence are retained in the
 [issue #34 report](spikes/2026-10-opencode-local-boundary-issue-34.md).
-The copied inventory now matches the `0.15.38` release tag after formatting:
+The copied inventory now matches the `0.15.40` release tag after formatting:
 **zero functional Thread patches and zero approved copied-source patches**.
+The `0.15.40` refresh changed 11 of the former 19 copies (attachment.aui,
+follow-up-suggestions.aui, image, markdown-text, media-player, model-selector,
+reasoning.aui, surfaces, thread.aui, tool-fallback.aui, tool-group.aui) and adds
+two upstream helper files the copies now import: `attachment.shared.tsx` and
+`model-selector.shared.tsx` (attachment and model-selector logic moved into shared
+modules; tool-group gains an active loader icon and grid layout; markdown-text
+and image get additional hardening). The app's composer, tool-group and
+session-control tests passed without adaptation. Earlier notes:
 The `0.15.38` refresh adds a stock `Indicator` slot, customizable reasoning and
 tool-group labels, and origin-aware remote media preloading. The existing
 native opencode adapter and SDK pins remain unchanged; the shared core upgrade
