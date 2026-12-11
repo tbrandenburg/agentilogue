@@ -73,6 +73,7 @@ See [ADR 0001](docs/decisions/0001-agent-integration-lanes.md) for the accepted 
 
 ## Lessons Learned
 
+- 2026-12-11: Pitfall: `next dev` rewrites tracked `AGENTS.md` and a Node-version `pretest` guard blocks `bun run test`. Prevention rule/countermeasure: run `git checkout -- AGENTS.md` after dev-server runs (before adding lessons), and run `bun test ...` directly when the guard fails.
 - 2026-11-10: Pitfall: Sampling a child before exec misidentified its environment. Prevention: Verify the executable identity before asserting subprocess isolation.
 - 2026-11-09: Pitfall: Bun's preinstall check can run after registry traffic. Prevention: Check runtime versions before invoking the package manager when securing installs.
 - 2026-10-24: Pitfall: Isolating only the agent server left ACP children using the app's normal profile. Prevention: Give both app and agent processes disposable HOME/XDG paths in mixed-runtime proofs; never clean user-profile artifacts speculatively.
