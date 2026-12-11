@@ -61,16 +61,16 @@ Open [http://localhost:3000](http://localhost:3000). Use `bun run setup` rather 
 
 Choose a backend in a fresh chat using **Run with**. Capabilities and lifecycle guarantees differ by integration.
 
-| Integration       | Status                                  | What you can use                                                                                       | Setup                                                           |
-| ----------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| AI SDK · OpenAI   | Supported                               | Streaming model chat                                                                                   | [Quick start](#quick-start)                                     |
-| opencode ACP      | Supported, opt-in                       | Local coding agent, tools, approvals, Stop                                                             | [ACP](#acp)                                                     |
-| opencode · Native | Supported for trusted-local use, opt-in | Native sessions, model/agent selection, tools, approvals and history recovery within documented limits | [Native setup](#native--supported-for-trusted-local-use-opt-in) |
-| Codex ACP         | Opt-in                                  | Local coding agent, tools, approvals, Stop                                                             | [Codex setup](docs/codex-acp.md)                                |
-| AG-UI             | Experimental                            | Direct browser connection to an AG-UI HTTP/SSE agent                                                   | [AG-UI guide](docs/ag-ui.md)                                    |
-| A2A               | Experimental                            | Direct browser connection to A2A 1.0 agents                                                            | [A2A guide](docs/a2a.md)                                        |
+| Integration       | Status                 | Setup                                                           |
+| ----------------- | ---------------------- | --------------------------------------------------------------- |
+| AI SDK · OpenAI   | Supported              | [Quick start](#quick-start)                                     |
+| opencode ACP      | Supported · opt-in     | [ACP](#acp)                                                     |
+| opencode · Native | Trusted-local · opt-in | [Native setup](#native--supported-for-trusted-local-use-opt-in) |
+| Codex ACP         | Opt-in                 | [Codex guide](docs/codex-acp.md)                                |
+| AG-UI             | Experimental           | [AG-UI guide](docs/ag-ui.md)                                    |
+| A2A               | Experimental           | [A2A guide](docs/a2a.md)                                        |
 
-Native opencode's upstream adapter API remains experimental. External AG-UI and A2A integrations are implemented but await backend-specific browser and lifecycle acceptance. Pi, Claude Code and GitHub Copilot are potential future integrations, not available runtimes.
+Native opencode is supported only within the documented trusted-local boundary; its upstream adapter API remains experimental. External AG-UI and A2A integrations are implemented but await backend-specific browser and lifecycle acceptance. Pi, Claude Code and GitHub Copilot are potential future integrations, not available runtimes.
 
 ## Optional local opencode integrations
 
@@ -122,16 +122,14 @@ Follow the [Codex ACP setup and limits](docs/codex-acp.md) before enabling it. C
 
 ## External agent connections (experimental)
 
-Start a compatible backend separately on loopback. Agentilogue does not need an OpenAI API key or extra environment variables for these connections; configure model credentials on the backend itself.
+Start a compatible backend separately on loopback. agentilogue does not need an OpenAI API key or extra environment variables for these connections; configure model credentials on the backend itself.
 
 1. In a fresh chat, choose **Agents** beside **Run with**.
 2. Select **Add agent**, pick the protocol, enter a name and URL, then choose None or Bearer token authentication and save.
 3. Select the named agent under **Run with** and enter the bearer token if prompted.
 
-| Protocol | Example URL                   | Backend requirement                                                                                  |
-| -------- | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
-| AG-UI    | `http://127.0.0.1:8000/agent` | JSON POST with SSE responses                                                                         |
-| A2A      | `http://127.0.0.1:9999`       | A2A 1.0 HTTP+JSON (streaming REST) or JSON-RPC (non-streaming); server origin or full Agent Card URL |
+- **AG-UI:** `http://127.0.0.1:8000/agent` — JSON POST with SSE responses.
+- **A2A:** `http://127.0.0.1:9999` or a full Agent Card URL — A2A 1.0 HTTP+JSON (streaming REST) or JSON-RPC (non-streaming).
 
 Connections go directly from the browser to the backend, without a server proxy. Configure the backend to allow only the actual app origin and authorize requests. Redirects, URL credentials, query strings and ambient cookies are disallowed. Close chats using a profile before editing or removing it.
 
@@ -152,27 +150,22 @@ agentilogue keeps one assistant-ui conversation surface and chooses a runtime pe
 
 ```text
 assistant-ui Thread
-  ├─ AI SDK         → /api/chat → OpenAI
-  ├─ ACP            → app API → opencode / Codex
+  ├─ AI SDK          → /api/chat → OpenAI
+  ├─ ACP             → app API → opencode / Codex
   ├─ opencode Native → authenticated local server
-  ├─ AG-UI          → configured agent endpoint
-  └─ A2A            → configured agent endpoint
+  ├─ AG-UI           → configured agent endpoint
+  └─ A2A             → configured agent endpoint
 ```
 
 These are alternative integration paths, not layers of a universal agent framework. The goal is to reuse upstream capabilities, preserve native behavior and keep app-owned code small.
 
 ## Documentation
 
-| Guide                                                                  | Purpose                                           |
-| ---------------------------------------------------------------------- | ------------------------------------------------- |
-| [Architecture](docs/ARCHITECTURE.md)                                   | Runtime lanes, boundaries and design intent       |
-| [Agent contracts](docs/CONTRACTS.md)                                   | App-owned backend lifecycle and provider contract |
-| [Integration decision](docs/decisions/0001-agent-integration-lanes.md) | How new runtime integrations are selected         |
-| [opencode ACP](docs/opencode-agent-api.md)                             | API behavior and security                         |
-| [opencode Native](docs/opencode-native-known-issues.md)                | Support scope, compatibility and recovery         |
-| [Codex ACP](docs/codex-acp.md)                                         | Setup, credentials and limits                     |
-| [AG-UI](docs/ag-ui.md) · [A2A](docs/a2a.md)                            | External connection guides                        |
-| [Development guidance](AGENTS.md)                                      | Project principles and workflows                  |
+- [Architecture](docs/ARCHITECTURE.md) and [integration decision](docs/decisions/0001-agent-integration-lanes.md) — runtime lanes, boundaries and design intent.
+- [Agent contracts](docs/CONTRACTS.md) — app-owned backend lifecycle and provider contract.
+- [opencode ACP](docs/opencode-agent-api.md), [opencode Native](docs/opencode-native-known-issues.md) and [Codex ACP](docs/codex-acp.md) — setup, security and recovery.
+- [AG-UI](docs/ag-ui.md) and [A2A](docs/a2a.md) — external connection guides.
+- [Development guidance](AGENTS.md) — project principles and workflows.
 
 ## Contributing
 
