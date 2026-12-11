@@ -4,9 +4,9 @@
 
 ![agentilogue chat showing a multiturn conversation](docs/assets/agentilogue-chat.png)
 
-Chat with OpenAI models, work with local coding agents, or connect your own agent backend — all from the same conversation UI. Choose a runtime for each chat and keep the controls you need without turning the interface into an IDE or an agent framework.
+Chat with OpenAI models, local coding agents or your own agent backend. Pick a runtime per chat, with native controls where supported. No IDE, orchestration engine or agent framework.
 
-Built with [assistant-ui](https://github.com/assistant-ui/assistant-ui) and [Next.js](https://nextjs.org/). Open source under the [MIT license](LICENSE).
+Built with [assistant-ui](https://github.com/assistant-ui/assistant-ui) and [Next.js](https://nextjs.org/). [MIT licensed](LICENSE).
 
 [Quick start](#quick-start) · [Integrations](#integrations) · [Architecture](docs/ARCHITECTURE.md) · [Releases](https://github.com/tbrandenburg/agentilogue/releases)
 
@@ -24,7 +24,7 @@ Open [http://localhost:3000](http://localhost:3000), choose **AI SDK · OpenAI**
 
 The server binds to `127.0.0.1:3000`. Use `npx agentilogue --port 3001` to change the port. The installed app reads environment variables from your shell, not a `.env.local` file in your current directory.
 
-An OpenAI API key is only needed for OpenAI model chat (or as an optional credential for Codex). To use another backend, configure its [integration](#integrations) instead.
+Using another backend? Follow its [setup guide](#integrations); OpenAI credentials are not required unless that backend uses them.
 
 ### Run from source
 
@@ -48,14 +48,13 @@ Start the app:
 bun run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Use `bun run setup` rather than a direct `bun install`: it validates Node.js, the invoking Bun, and Bun on `PATH` before installing from the frozen lockfile. If a check fails, update your runtimes and `PATH`, then retry.
+Open [http://localhost:3000](http://localhost:3000). Use `bun run setup`, not direct `bun install`: it checks Node.js and both the invoking and on-PATH Bun before frozen-lockfile installation. Fix runtime versions and `PATH` if checks fail.
 
 ## What it does
 
-- **Focused conversations.** Streaming responses, Markdown, model selection and multiple chat tabs in one minimal interface.
-- **Local coding agents.** Use opencode or Codex via ACP for text, native tool activity, approvals and Stop. The native opencode adapter also exposes its own model and agent choices.
-- **Bring your own agent.** Connect named AG-UI or A2A endpoints using the maintained assistant-ui adapters. These integrations are experimental.
-- **Backend-specific behavior.** One runtime per chat; agentilogue presents native capabilities rather than forcing every backend into the same execution model.
+- **Model chat:** streaming responses, Markdown and model selection.
+- **Agent chat:** native tool activity, approvals and Stop on supported agent runtimes.
+- **Separate conversations:** multiple chat tabs, each with its own runtime and provider-specific controls.
 
 ## Integrations
 
@@ -70,11 +69,11 @@ Choose a backend in a fresh chat using **Run with**. Capabilities and lifecycle 
 | AG-UI             | Experimental           | [AG-UI guide](docs/ag-ui.md)                                    |
 | A2A               | Experimental           | [A2A guide](docs/a2a.md)                                        |
 
-Native opencode is supported only within the documented trusted-local boundary; its upstream adapter API remains experimental. External AG-UI and A2A integrations are implemented but await backend-specific browser and lifecycle acceptance. Pi, Claude Code and GitHub Copilot are potential future integrations, not available runtimes.
+Native opencode is supported within the trusted-local boundary; its upstream adapter API is experimental. AG-UI and A2A await backend-specific browser and lifecycle acceptance. Pi, Claude Code and GitHub Copilot are not yet available.
 
 ## Optional local opencode integrations
 
-For a source checkout, put the following server settings in `.env.local` and restart the app. For the npm package, export the settings in your shell before starting it.
+Set server variables in the checkout's `.env.local` or export them in your shell for the npm package. Restart after changes.
 
 ### ACP
 
@@ -88,7 +87,7 @@ OPENCODE_CWD=/absolute/path/to/project
 # OPENCODE_EXECUTABLE=/absolute/path/to/opencode
 ```
 
-Restart and select **opencode** under **Run with**. The app-owned API is unauthenticated and must remain loopback-only. Agent tools are not sandboxed by agentilogue. See [opencode ACP API behavior and limits](docs/opencode-agent-api.md).
+Select **opencode** under **Run with** after restarting. Read the [ACP API behavior and security limits](docs/opencode-agent-api.md) before enabling.
 
 ### Native — Supported for trusted-local use (opt-in)
 
@@ -110,19 +109,17 @@ OPENCODE_NATIVE_APP_ORIGIN=http://localhost:3000
 
 Select **opencode · Native** and enter the server password in the chat when prompted. Never put that password in app configuration or browser storage. Adjust the configured origin and server CORS together if you change the app port.
 
-Native model and agent choices lock after the first message; start a new session to change them. After an outage, reload and re-enter the password if recovery fails. Inspect partial work before retrying; no prompt is automatically resent.
+Model and agent choices lock after the first message. If outage recovery fails, reload, re-enter the password and inspect partial work before retrying. Prompts are never automatically resent.
 
-Read [native support limits, tested versions and recovery](docs/opencode-native-known-issues.md) before enabling. The tested adapter is `@assistant-ui/react-opencode@0.2.30` with SDK/server `1.18.35`. Do not substitute an incompatible global CLI; retest upgrades. To disable, unset `OPENCODE_NATIVE_ENABLED` or set it to `0` and restart.
+Read [native support limits, tested versions and recovery](docs/opencode-native-known-issues.md) before enabling. The tested adapter is `@assistant-ui/react-opencode@0.2.30` with SDK/server `1.18.35`; retest upgrades. To disable, unset `OPENCODE_NATIVE_ENABLED` or set it to `0` and restart.
 
 ## Optional local Codex ACP
 
-Codex is disabled by default. Install the pinned adapter and runtime separately; configure the server-owned executable, project directory and API key. The integration does not add browser login or credential settings.
-
-Follow the [Codex ACP setup and limits](docs/codex-acp.md) before enabling it. Codex's own sandbox and permission policy govern its tools.
+Follow the [Codex ACP setup and limits](docs/codex-acp.md) to install pinned runtimes and configure server-side credentials, executable and project directory. Codex is disabled by default; its native sandbox and permissions govern tools.
 
 ## External agent connections (experimental)
 
-Start a compatible backend separately on loopback. agentilogue does not need an OpenAI API key or extra environment variables for these connections; configure model credentials on the backend itself.
+Start a compatible backend on loopback. Configure model credentials there; no extra app environment variables are needed.
 
 1. In a fresh chat, choose **Agents** beside **Run with**.
 2. Select **Add agent**, pick the protocol, enter a name and URL, then choose None or Bearer token authentication and save.
@@ -142,11 +139,11 @@ See the [AG-UI guide](docs/ag-ui.md) and [A2A guide](docs/a2a.md) for supported 
 - **Know what survives reload.** AI SDK transcripts are in memory. ACP runs and observation state are not durable. Native opencode mappings use tab-local `sessionStorage`; its password stays in memory. External connection profiles use local storage when available; tokens and conversations are memory-only.
 - **Stop is not always completion.** After a disconnect, interruption or transport error, an agent outcome may be unknown. Inspect backend state and partial work before retrying; repeated prompts can repeat side effects. Seamless reconnect is not guaranteed.
 
-See the integration-specific guides for authorization, cancellation, recovery and unsupported behaviors. Remote/shared hosting and multi-user use are unsupported.
+See each integration guide for its authorization, cancellation and recovery limits.
 
 ## Architecture
 
-agentilogue keeps one assistant-ui conversation surface and chooses a runtime per chat. Maintained adapters are used directly where they fit; ACP integrations use an app-owned backend for native run admission, observation and controls.
+One assistant-ui conversation surface, separate runtimes. ACP uses an app-owned backend; other agent integrations use maintained adapters directly.
 
 ```text
 assistant-ui Thread
@@ -157,19 +154,18 @@ assistant-ui Thread
   └─ A2A             → configured agent endpoint
 ```
 
-These are alternative integration paths, not layers of a universal agent framework. The goal is to reuse upstream capabilities, preserve native behavior and keep app-owned code small.
+These are alternative paths, not layers of a universal agent framework. Reuse upstream capabilities and keep app-owned code small.
 
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md) and [integration decision](docs/decisions/0001-agent-integration-lanes.md) — runtime lanes, boundaries and design intent.
-- [Agent contracts](docs/CONTRACTS.md) — app-owned backend lifecycle and provider contract.
-- [opencode ACP](docs/opencode-agent-api.md), [opencode Native](docs/opencode-native-known-issues.md) and [Codex ACP](docs/codex-acp.md) — setup, security and recovery.
-- [AG-UI](docs/ag-ui.md) and [A2A](docs/a2a.md) — external connection guides.
+- [Architecture](docs/ARCHITECTURE.md) — runtime lanes and boundaries.
+- [Agent contracts](docs/CONTRACTS.md) — app-owned provider and lifecycle contract.
+- [Integration decision](docs/decisions/0001-agent-integration-lanes.md) — how we select new runtimes.
 - [Development guidance](AGENTS.md) — project principles and workflows.
 
 ## Contributing
 
-Issues, feedback and focused contributions are welcome. Read [AGENTS.md](AGENTS.md) and the [architecture guide](docs/ARCHITECTURE.md) before making larger changes. Open an [issue](https://github.com/tbrandenburg/agentilogue/issues) to discuss a new integration or report a problem.
+Feedback and focused contributions are welcome. Read [AGENTS.md](AGENTS.md) before larger changes, or [open an issue](https://github.com/tbrandenburg/agentilogue/issues) to discuss an integration or report a problem.
 
 Run the project checks in a clean checkout:
 
