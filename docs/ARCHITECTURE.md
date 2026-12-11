@@ -57,7 +57,7 @@ Our `Thread` and its assistant-ui runtime interface remain stable even when the 
 
 ## Direct framework adapters
 
-AG-UI and A2A are implemented experimental direct-browser lanes sharing the app-owned external connection dialog, validated profile storage and per-session in-memory credentials. Their clients and runtime lifecycles remain separate. Both require trusted-local loopback HTTP and backend authorization/origin policy; A2A additionally checks the advertised 1.0 HTTP+JSON interface on the configured origin. No server proxy, persisted credentials or conversation recovery is provided. Backend-specific browser and lifecycle acceptance is outstanding. See [AG-UI](ag-ui.md) and [A2A](a2a.md).
+AG-UI and A2A are implemented experimental direct-browser lanes sharing the app-owned external connection dialog, validated profile storage and per-session in-memory credentials. Their clients and runtime lifecycles remain separate. Both require trusted-local loopback HTTP and backend authorization/origin policy; A2A additionally checks the advertised 1.0 HTTP+JSON or JSON-RPC interface on the configured origin. No server proxy, persisted credentials or conversation recovery is provided. Backend-specific browser and lifecycle acceptance is outstanding. See [AG-UI](ag-ui.md) and [A2A](a2a.md).
 
 Where a maintained upstream runtime fits, use its public adapter without converting native messages back through our provider-neutral run model. Examples include assistant-ui's `useOpenCodeRuntime`, `usePiRuntime`, `useAgUiRuntime` and `useA2ARuntime`. Upstream integrations may use `useExternalStoreRuntime` internally; that is their implementation detail, not a requirement to add our own `AgentProvider`.
 

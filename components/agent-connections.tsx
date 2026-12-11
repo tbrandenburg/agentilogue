@@ -142,9 +142,7 @@ export function AgentConnectionsDialog() {
               event.preventDefault();
               const connection = parseAgentConnection(draft);
               if (!connection) {
-                setError(
-                  "Enter a name and local HTTP URL without credentials, query or fragment. A2A requires a server origin without a path.",
-                );
+                setError("Enter a name and local HTTP URL without credentials, query or fragment.");
                 return;
               }
               if (external.boundIds.includes(connection.id)) {
@@ -185,7 +183,7 @@ export function AgentConnectionsDialog() {
               />
             </label>
             <label>
-              {draft.protocol === "a2a" ? "Server origin" : "Endpoint URL"}
+              {draft.protocol === "a2a" ? "Server or Agent Card URL" : "Endpoint URL"}
               <input
                 className={inputClass}
                 type="url"

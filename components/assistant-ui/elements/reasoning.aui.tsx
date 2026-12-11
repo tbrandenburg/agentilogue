@@ -57,7 +57,8 @@ const ReasoningRoot = forwardRef<HTMLDivElement, Omit<ReasoningRootProps, "ref">
   },
 );
 
-const ReasoningImpl: ReasoningMessagePartComponent = () => <MarkdownText />;
+const ReasoningImpl: ReasoningMessagePartComponent = ({ unstable_redacted }) =>
+  unstable_redacted ? null : <MarkdownText />;
 
 const ReasoningGroupImpl: ReasoningGroupComponent = ({ children, startIndex, endIndex }) => {
   const isReasoningStreaming = useAuiState((s) => {

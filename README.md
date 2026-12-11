@@ -103,10 +103,10 @@ Start a compatible AG-UI or A2A backend separately, bound to loopback. No OpenAI
 2. Select **Add agent**, choose the protocol, enter a name and URL, and select None or Bearer token authentication. Save the profile.
 3. Select the named agent under **Run with**. Enter its bearer token when prompted.
 
-| Protocol | Example URL                   | Backend requirement                                                                      |
-| -------- | ----------------------------- | ---------------------------------------------------------------------------------------- |
-| AG-UI    | `http://127.0.0.1:8000/agent` | AG-UI HTTP endpoint accepting JSON POST and returning SSE                                |
-| A2A      | `http://127.0.0.1:9999`       | A2A 1.0 HTTP+JSON on the configured origin; Agent Card at `/.well-known/agent-card.json` |
+| Protocol | Example URL                   | Backend requirement                                                                                                   |
+| -------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| AG-UI    | `http://127.0.0.1:8000/agent` | AG-UI HTTP endpoint accepting JSON POST and returning SSE                                                             |
+| A2A      | `http://127.0.0.1:9999`       | A2A 1.0 HTTP+JSON or JSON-RPC (non-streaming); origin (card at `/.well-known/agent-card.json`) or full Agent Card URL |
 
 Both use direct browser connections and the official assistant-ui runtimes, not a server proxy. Run the app and backend on loopback; configure the backend to allow only the actual app origin (for example `http://localhost:3000`) and authorize requests. Loopback and CORS are not authentication. Do not expose an unauthenticated privileged backend or use these lanes for remote/shared hosting. Redirects, URL credentials, query strings, and ambient cookies are disallowed. The selected backend receives conversation content and owns model/tool execution.
 

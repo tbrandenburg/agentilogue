@@ -2,7 +2,7 @@
   "formatter": "oxfmt@0.68.0",
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
-    "commit": "d640d5107d1e12d90047768d2bc6ff6ffbfd0e4b"
+    "commit": "49576871e4c83e55296ea9513da8532d8b50f76b"
   },
   "files": [
     {
@@ -15,8 +15,15 @@
     {
       "path": "components/assistant-ui/elements/attachment.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment.aui.tsx",
-      "upstreamBlob": "d480ad03fa208b4a681cdef84f1836a801819226",
-      "formattedSha256": "26ce67d45ae6fde352973ebdd60330eb9f44230f9e3039dfac13422fd569d7d9",
+      "upstreamBlob": "985d30f3427a39f6a3a1c6e3bd98cc9fc42dacbd",
+      "formattedSha256": "8da79370ef820993f0b30d4ee21b1df3f9c51d6509e1871460b39086fa3ba71a",
+      "approvedPatches": []
+    },
+    {
+      "path": "components/assistant-ui/elements/attachment.shared.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment.shared.tsx",
+      "upstreamBlob": "a98c8f649fff78709a8603438f9c2e7005849b2d",
+      "formattedSha256": "dd276b27f808ab85f19fb59805478b5d980d5689f0850add9ed408e5e375e17e",
       "approvedPatches": []
     },
     {
@@ -36,43 +43,50 @@
     {
       "path": "components/assistant-ui/elements/follow-up-suggestions.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/follow-up-suggestions.aui.tsx",
-      "upstreamBlob": "38689e74f97e2481631ec7c4c00ce4af9138162e",
-      "formattedSha256": "43c6cf2edeaef47c1a3cde98dacfa370bf18e388a257d33c86bdbadd1ecbe26c",
+      "upstreamBlob": "14d82c48bc550c6bf20494cba36f62cb92c57e3e",
+      "formattedSha256": "9f5e6b837408a15cc9d6147c060f3059609e069bc2269020daf080dc2aaca6ea",
       "approvedPatches": []
     },
     {
       "path": "components/assistant-ui/elements/image.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/image.tsx",
-      "upstreamBlob": "f2c55d86566546c29fec95f8f9527bc4b41d3a32",
-      "formattedSha256": "a09bd77718b96aff4d5a4b34390d547c08abbb720dcf816345da02868de25b54",
+      "upstreamBlob": "84695a33aa7c34cd755a0439c80aab2658289ea6",
+      "formattedSha256": "9c367147617197067c07a18c75b39ccfb5dbf2ba324740061d524ed91ab161f4",
       "approvedPatches": []
     },
     {
       "path": "components/assistant-ui/elements/markdown-text.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/markdown-text.tsx",
-      "upstreamBlob": "6c2397a0d700eeafaa62e8fd2f396e21ecde3dab",
-      "formattedSha256": "c646e5bbdc89a8e59ea285d61a0871d43c7ecd435729909b50a8f3278f103bf2",
+      "upstreamBlob": "d14cbed918ef1cfdf19404b704872c7309586006",
+      "formattedSha256": "fe3af836f4dd9d09363c32cdbdfde5b9c9f9338efe7c76ad921cbb53a1c985b0",
       "approvedPatches": []
     },
     {
       "path": "components/assistant-ui/elements/media-player.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/media-player.tsx",
-      "upstreamBlob": "0fc755fb6f3c41086fbc45618f04e8823d10c450",
-      "formattedSha256": "1e3346d7558aeb90bca5079d660ddec8b8a7e7406234341538052c9e6bcf739e",
+      "upstreamBlob": "9d414504726815b3f07c5c0b27d10f011376948f",
+      "formattedSha256": "3692b51a8c308fe7ed6a046b9d3b7b2ec4734c6a52b23a94a2f5cd42238f3212",
+      "approvedPatches": []
+    },
+    {
+      "path": "components/assistant-ui/elements/model-selector.shared.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/model-selector.shared.tsx",
+      "upstreamBlob": "97dd7031727212b44e12f50d9334792ffec2355e",
+      "formattedSha256": "0ff78217dcec6b2cd1b39f84cff13e487bc5edd9c399d9e1fca269ab5ab005cb",
       "approvedPatches": []
     },
     {
       "path": "components/assistant-ui/elements/model-selector.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/model-selector.tsx",
-      "upstreamBlob": "8945e089663bc422e2bcb05d74efb69b4866e756",
-      "formattedSha256": "3649353e5041c25d098a262da3c880f415e0b7179a5fb327017f2d3d059607f0",
+      "upstreamBlob": "24a9286f503be6b2806883c8d80342dabe252d86",
+      "formattedSha256": "0874dcd7dd2a00707e7a1eac0fa27c151123820d611b700e5f06c74a51c5f60f",
       "approvedPatches": []
     },
     {
       "path": "components/assistant-ui/elements/reasoning.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/reasoning.aui.tsx",
-      "upstreamBlob": "0feeadc53502f25f500ac2a48360998e80f93dfd",
-      "formattedSha256": "b089ae742cd4c7234fc2ebff94f2cbb79c4bd0f433da502ec355e6b58b7707cf",
+      "upstreamBlob": "afed99f897530559b7861c754b219a5db265b935",
+      "formattedSha256": "3ea2679a7466d0abacedf51ed55a63e092155caca925f21f007be9ba5da77e6b",
       "approvedPatches": []
     },
     {
@@ -85,29 +99,29 @@
     {
       "path": "components/assistant-ui/elements/surfaces.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/surfaces.tsx",
-      "upstreamBlob": "2e88172482c5b870b7b74fec3008388f77da66aa",
-      "formattedSha256": "d0726fb065c8e1caa427b0d1e929668ca74a5b6ff2a2358274b5af433320c2c4",
+      "upstreamBlob": "9502a35dabec622a0fabcad7bc1da34c36fa6728",
+      "formattedSha256": "c6fe8cc2f76d2004cedbf158e1d89774b900300093d6bee77aaa1ebb857b4f8e",
       "approvedPatches": []
     },
     {
       "path": "components/assistant-ui/elements/thread.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
-      "upstreamBlob": "3fca1bbbf53434623e48d06eb35a8732429896bf",
-      "formattedSha256": "a429b048ca196a99c320f58901f32ff08854c8f682771cc705d5ba103addb9a5",
+      "upstreamBlob": "053789a41492f8fa6513a5f0b42d90023e834c33",
+      "formattedSha256": "cace11fc6c6d2725615d84c767e832f6b0c5bd7925e8cfb0dc092891779168ca",
       "approvedPatches": []
     },
     {
       "path": "components/assistant-ui/elements/tool-fallback.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-fallback.aui.tsx",
-      "upstreamBlob": "8fbdb910a6f4f1e2bbd470a3956e260c04ee8e57",
-      "formattedSha256": "26bb935560c40383072cd06afdeea048e8a14f11a4846ebabe90fab88c34aceb",
+      "upstreamBlob": "1cd12fce0364dbef55774be2a268244367448ba5",
+      "formattedSha256": "cf8880abbbc35a921d8e42d88aa7f55326698062bfccd2d1b35af6ff32c8aed0",
       "approvedPatches": []
     },
     {
       "path": "components/assistant-ui/elements/tool-group.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-group.aui.tsx",
-      "upstreamBlob": "8ae8a2307d36cf9784e8b67da90e69b79f16bed3",
-      "formattedSha256": "7a0041d3fb3c09268224bc3a4f669d2a71ca12088c9614a69ca79f81788f697f",
+      "upstreamBlob": "7fdfbcfe71dee7c9fe47f5cde27a7ab2c1d5ac32",
+      "formattedSha256": "8ec14e4a53322540033333e66faa6c3745e7c559396844cba956e8e09cfab824",
       "approvedPatches": []
     },
     {

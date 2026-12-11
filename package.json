@@ -29,16 +29,16 @@
     "@ag-ui/client": "1.0.3",
     "@agentclientprotocol/sdk": "1.7.0",
     "@ai-sdk/openai": "^4.0.66",
-    "@assistant-ui/ai-sdk": "0.0.20",
-    "@assistant-ui/react": "0.15.38",
+    "@assistant-ui/ai-sdk": "0.0.21",
+    "@assistant-ui/react": "0.15.40",
     "@assistant-ui/react-a2a": "0.2.54",
     "@assistant-ui/react-ag-ui": "0.1.12",
-    "@assistant-ui/react-markdown": "0.14.26",
+    "@assistant-ui/react-markdown": "0.14.27",
     "@assistant-ui/react-opencode": "0.2.30",
     "@base-ui/react": "^1.9.0",
     "@opencode-ai/sdk": "1.18.35",
     "ai": "^7.0.177",
-    "assistant-stream": "0.3.59",
+    "assistant-stream": "0.3.60",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
     "cn": "^0.3.0",
@@ -54,7 +54,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@assistant-ui/next": "0.0.26",
+    "@assistant-ui/next": "0.0.27",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
@@ -66,10 +66,10 @@
     "typescript": "^7.0.2"
   },
   "overrides": {
-    "@assistant-ui/core": "0.3.38",
-    "@assistant-ui/store": "0.3.25",
-    "@assistant-ui/tap": "0.9.27",
-    "assistant-stream": "0.3.59",
+    "@assistant-ui/core": "0.3.40",
+    "@assistant-ui/store": "0.3.26",
+    "@assistant-ui/tap": "0.9.28",
+    "assistant-stream": "0.3.60",
     "undici": "^7.30.1"
   },
   "engines": {
