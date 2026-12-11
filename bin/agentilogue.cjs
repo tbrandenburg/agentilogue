@@ -3,8 +3,8 @@ const { spawn } = require("node:child_process");
 const path = require("node:path");
 
 const [major, minor, patch] = process.versions.node.split(".").map(Number);
-if (major !== 24 || minor < 22 || (minor === 22 && patch < 1)) {
-  console.error("Node.js >=24.22.1 <25 is required.");
+if (major < 24 || (major === 24 && (minor < 22 || (minor === 22 && patch < 1)))) {
+  console.error("Node.js >=24.22.1 is required.");
   process.exit(1);
 }
 

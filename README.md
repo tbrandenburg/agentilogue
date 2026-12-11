@@ -14,7 +14,7 @@ Built with [assistant-ui](https://github.com/assistant-ui/assistant-ui) and [Nex
 
 ## Quick start
 
-Run the published npm package with [Node.js](https://nodejs.org/) `>=24.22.1 <25` and an [OpenAI API key](https://platform.openai.com/api-keys):
+Run the published npm package with [Node.js](https://nodejs.org/) `>=24.22.1` and an [OpenAI API key](https://platform.openai.com/api-keys):
 
 ```bash
 OPENAI_API_KEY=your-api-key npx agentilogue
@@ -28,7 +28,7 @@ Using another backend? Follow its [setup guide](#integrations); OpenAI credentia
 
 ### Run from source
 
-Requirements: Node.js `>=24.22.1 <25` and [Bun](https://bun.sh/) `>=1.4.4 <2` on `PATH`. CI pins Node.js `24.22.1` and Bun `1.4.4`.
+Requirements: Node.js `>=24.22.1` and [Bun](https://bun.sh/) `>=1.4.4` on `PATH`. CI pins Node.js `24.22.1` and Bun `1.4.4`.
 
 ```bash
 git clone https://github.com/tbrandenburg/agentilogue.git
