@@ -1,10 +1,13 @@
-.PHONY: format lint test build release publish assistant-ui-upstream-check
+.PHONY: format lint audit test build release publish assistant-ui-upstream-check
 
 format:
 	bun run format
 
 lint:
 	bun run lint
+
+audit:
+	bun audit
 
 test:
 	bun run test

@@ -43,7 +43,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@ag-ui/client": "1.0.3",
+    "@ag-ui/client": "1.0.5",
     "@agentclientprotocol/sdk": "1.7.0",
     "@ai-sdk/openai": "^4.0.66",
     "@assistant-ui/ai-sdk": "0.0.21",
@@ -87,6 +87,7 @@
     "@assistant-ui/store": "0.3.26",
     "@assistant-ui/tap": "0.9.28",
     "assistant-stream": "0.3.60",
+    "cross-spawn": "7.1.2",
     "undici": "^7.30.1"
   },
   "engines": {
