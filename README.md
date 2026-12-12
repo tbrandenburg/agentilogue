@@ -173,6 +173,7 @@ Run the project checks in a clean checkout:
 bun run setup
 make format
 make lint
+make audit
 make test
 bun run typecheck
 make build
