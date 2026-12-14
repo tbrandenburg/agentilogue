@@ -43,13 +43,17 @@ export function searchResultText(value: unknown): string | undefined {
     const url = string(result.url);
     const title = string(result.title) || url;
     const snippet =
-      string(result.snippet) || string(result.description) || string(result.text) || string(result.content);
+      string(result.snippet) ||
+      string(result.description) ||
+      string(result.text) ||
+      string(result.content);
     if (!title) return;
     const href = httpLink(url);
     const label = literal(title);
     items.push(
-      "- " + (href ? "[" + label + "](" + href + ")" : "**" + label + "**") +
-      (snippet ? "\n  " + literal(snippet) : ""),
+      "- " +
+        (href ? "[" + label + "](" + href + ")" : "**" + label + "**") +
+        (snippet ? "\n  " + literal(snippet) : ""),
     );
   }
   const count = value.count;

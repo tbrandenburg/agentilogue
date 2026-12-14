@@ -16,11 +16,7 @@ const output = resolve("e2e-artifacts/heym");
 const prefix = "/api/agent-proxy/";
 const delay = (ms) => new Promise((done) => setTimeout(done, ms));
 const timeout = 90_000;
-const prompts = [
-  "Heym",
-  "agent",
-  "zz-agentilogue-e2e-no-matching-result-zz",
-];
+const prompts = ["Heym", "agent", "zz-agentilogue-e2e-no-matching-result-zz"];
 const summary = { status: "failed", turns: [], contextChecks: 0, pageErrors: 0, screenshots: [] };
 let browser, page, child, scratch, log;
 

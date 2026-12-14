@@ -170,9 +170,15 @@ describe("structured search presentation", () => {
     const data = {
       query: "agent",
       count: 1,
-      results: [{ title: "Agent [guide]", url: "https://example.com/guide", snippet: "Read ![img](https://bad.example/x)" }],
+      results: [
+        {
+          title: "Agent [guide]",
+          url: "https://example.com/guide",
+          snippet: "Read ![img](https://bad.example/x)",
+        },
+      ],
     };
-    const out = withResultArtifacts({ ...message, parts: [{ data }] });
+    const out = withResultArtifacts<A2AMessage>({ ...message, parts: [{ data }] });
     const text = out.parts[0]?.text ?? "";
     assert.match(text, /\*\*1 result\*\*/);
     assert.ok(text.includes(String.raw`[Agent \[guide\]](https://example.com/guide)`));
@@ -180,11 +186,18 @@ describe("structured search presentation", () => {
   });
 
   it("does not construct unsafe links and preserves unsupported envelopes", () => {
-    const data = { query: "x", count: 1, results: [{ title: "Unsafe", url: "javascript:alert(1)" }] };
+    const data = {
+      query: "x",
+      count: 1,
+      results: [{ title: "Unsafe", url: "javascript:alert(1)" }],
+    };
     const out = withResultArtifacts({ ...message, parts: [{ text: JSON.stringify(data) }] });
     assert.match(out.parts[0]?.text ?? "", /\*\*Unsafe\*\*/);
     assert.doesNotMatch(out.parts[0]?.text ?? "", /javascript:/);
-    const unknown = { ...message, parts: [{ data: { query: "x", count: 1, results: [{ id: 1 }] } }] };
+    const unknown = {
+      ...message,
+      parts: [{ data: { query: "x", count: 1, results: [{ id: 1 }] } }],
+    };
     assert.equal(withResultArtifacts(unknown), unknown);
   });
 });
