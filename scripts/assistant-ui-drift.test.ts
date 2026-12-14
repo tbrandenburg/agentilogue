@@ -168,7 +168,12 @@ describe("assistant-ui copied-source drift check", () => {
       ],
     );
     assert.ok(checkedInManifest.files.every((file) => file.upstreamBlob.length === 40));
-    assert.ok(checkedInManifest.files.every((file) => file.approvedPatches.length === 0));
+    assert.deepEqual(
+      checkedInManifest.files.flatMap((file) =>
+        file.approvedPatches.map((patch) => [file.path, patch.name]),
+      ),
+      [["components/assistant-ui/elements/thread.aui.tsx", "External agent content slots"]],
+    );
     assert.equal(
       checkedInManifest.files.some((file) => file.path.endsWith("session-controls.tsx")),
       false,
