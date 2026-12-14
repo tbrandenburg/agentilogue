@@ -287,7 +287,9 @@ describe("agent proxy", () => {
 
   it("bounds declared and chunked response bodies", async () => {
     const limited = createAgentProxyHandler(() => true, undefined, {
-      responseBytes: 1024, deadlineMs: 2000, concurrent: 2,
+      responseBytes: 1024,
+      deadlineMs: 2000,
+      concurrent: 2,
     });
     const large = await call(limited, `http/127.0.0.1:${port}/large`);
     assert.equal(large.status, 502);
@@ -298,7 +300,9 @@ describe("agent proxy", () => {
 
   it("bounds total duration and releases the concurrency slot after termination", async () => {
     const limited = createAgentProxyHandler(() => true, undefined, {
-      responseBytes: 1024 * 1024, deadlineMs: 300, concurrent: 1,
+      responseBytes: 1024 * 1024,
+      deadlineMs: 300,
+      concurrent: 1,
     });
     const stream = await call(limited, `http/127.0.0.1:${port}/endless`);
     assert.equal(stream.status, 200);

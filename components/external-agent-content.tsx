@@ -35,7 +35,9 @@ function MediaLink({ src, label }: { src: string | undefined; label: string }) {
       className="inline-flex max-w-full items-center gap-2 rounded-lg border px-3 py-2 text-sm text-muted-foreground hover:text-foreground"
     >
       <ExternalLinkIcon className="size-4 shrink-0" />
-      <span className="min-w-0 wrap-break-word">Open {label} · {url.host}</span>
+      <span className="min-w-0 wrap-break-word">
+        Open {label} · {url.host}
+      </span>
     </a>
   );
 }
@@ -43,7 +45,9 @@ function MediaLink({ src, label }: { src: string | undefined; label: string }) {
 function MarkdownImage({ src, alt }: ComponentProps<"img">) {
   const value = typeof src === "string" ? src : undefined;
   if (embedded(value)) {
-    return <Image type="image" image={value!} filename={alt || "Image"} />;
+    return (
+      <Image type="image" image={value!} filename={alt || "Image"} status={{ type: "complete" }} />
+    );
   }
   return <MediaLink src={value} label="image" />;
 }
@@ -52,7 +56,13 @@ function MarkdownLink({ href, children }: ComponentProps<"a">) {
   const url = destination(href);
   if (!url) return <span>{children}</span>;
   return (
-    <a href={url.href} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2" title={url.href}>
+    <a
+      href={url.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary underline underline-offset-2"
+      title={url.href}
+    >
       {children} <span className="text-xs text-muted-foreground">({url.host})</span>
     </a>
   );
@@ -68,9 +78,10 @@ export const ExternalImage: ImageMessagePartComponent = (part) =>
   embedded(part.image) ? <Image {...part} /> : <MediaLink src={part.image} label="image" />;
 
 export const ExternalFile: FileMessagePartComponent = (part) => {
-  const href = typeof part.data === "string" && typeof part.mimeType === "string"
-    ? getFileHref(part.data, part.mimeType, part.sourceType)
-    : null;
+  const href =
+    typeof part.data === "string" && typeof part.mimeType === "string"
+      ? getFileHref(part.data, part.mimeType, part.sourceType)
+      : null;
   if (href && /^data:/i.test(href)) return <File {...part} />;
   return <MediaLink src={href ?? undefined} label={part.filename || "attachment"} />;
 };

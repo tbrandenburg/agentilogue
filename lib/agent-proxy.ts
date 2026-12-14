@@ -1,7 +1,8 @@
-import { Client } from "undici";
+import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { lookup, type LookupAddress } from "node:dns";
 import { BlockList, isIP, type LookupFunction } from "node:net";
-import { Readable } from "node:stream";
+import { pipeline, Readable, Transform } from "node:stream";
 import { isTrustedLocalRequest } from "./agent/http-handlers";
 import { isLocalAgentOrigin } from "./agent-connection";
 
@@ -175,62 +176,75 @@ export function createAgentProxyHandler(
       const value = request.headers.get(name);
       if (value) headers[name] = value;
     }
+    if (body?.length) headers["content-length"] = String(body.length);
     if (active >= limits.concurrent) return reply("Too many active agent requests", 429);
     active++;
-    const client = new Client(target.origin, {
-      connect: { lookup: guardedLookup(allow), ...(ca ? { ca } : {}) },
-      connectTimeout: 10_000,
-      headersTimeout: 60_000,
-      bodyTimeout: 60_000,
-      maxResponseSize: limits.responseBytes,
-      pipelining: 0,
-    });
     let released = false;
     const release = () => {
       if (released) return;
       released = true;
       active--;
-      void client.destroy().catch(() => {});
     };
-    try {
-      const response = await client.request({
-        path: target.pathname + target.search,
-        method: request.method,
-        headers,
-        body,
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(limits.deadlineMs)]),
-        idempotent: false,
+    const send = target.protocol === "https:" ? httpsRequest : httpRequest;
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(limits.deadlineMs)]);
+    return new Promise<Response>((resolve) => {
+      const upstream = send(
+        target,
+        {
+          method: request.method,
+          headers,
+          signal,
+          timeout: 60_000,
+          agent: false,
+          lookup: guardedLookup(allow),
+          ...(ca ? { ca } : {}),
+        },
+        (response) => {
+          const status = response.statusCode ?? 502;
+          const reject = (message: string) => {
+            response.destroy();
+            release();
+            resolve(reply(message, 502));
+          };
+          if (status >= 300 && status < 400) return reject("Agent redirects are not followed");
+          const out = new Headers(isolation);
+          const type = (response.headers as IncomingHttpHeaders)["content-type"];
+          const noBody = status === 204 || status === 205 || status === 304;
+          if (!noBody && !PROTOCOL_TYPE.test(type?.split(";")[0]?.trim().toLowerCase() ?? ""))
+            return reject("Unsupported agent response type");
+          if (Number(response.headers["content-length"] ?? 0) > limits.responseBytes)
+            return reject("Agent response too large");
+          if (type) out.set("content-type", type);
+          if (noBody) {
+            response.destroy();
+            release();
+            return resolve(new Response(null, { status, headers: out }));
+          }
+          let bytes = 0;
+          const bounded = new Transform({
+            transform(chunk: Buffer, _encoding, done) {
+              bytes += chunk.length;
+              if (bytes > limits.responseBytes) {
+                done(new Error("Agent response too large"));
+                return;
+              }
+              done(null, chunk);
+            },
+          });
+          // pipeline propagates upstream failures and downstream cancellation in both directions.
+          // An oversized or interrupted stream must fail, not be silently truncated or retried.
+          bounded.once("error", release);
+          bounded.once("close", release);
+          pipeline(response, bounded, release);
+          resolve(new Response(Readable.toWeb(bounded) as ReadableStream, { status, headers: out }));
+        },
+      );
+      upstream.on("timeout", () => upstream.destroy(new Error("timeout")));
+      upstream.on("error", () => {
+        release();
+        resolve(reply("Agent request failed", 502));
       });
-      const status = response.statusCode;
-      const upstream = response.body;
-      // The response can fail after headers have been sent. Terminate the body, do not
-      // present a partial JSON/SSE response as successful or retry an agent execution.
-      upstream.on("error", () => {});
-      upstream.once("close", release);
-      if (status >= 300 && status < 400) {
-        release();
-        return reply("Agent redirects are not followed", 502);
-      }
-      const type = response.headers["content-type"];
-      const noBody = status === 204 || status === 205 || status === 304;
-      if (!noBody && (typeof type !== "string" || !PROTOCOL_TYPE.test(type.split(";")[0]?.trim().toLowerCase() ?? ""))) {
-        release();
-        return reply("Unsupported agent response type", 502);
-      }
-      if (Number(response.headers["content-length"] ?? 0) > limits.responseBytes) {
-        release();
-        return reply("Agent response too large", 502);
-      }
-      const out = new Headers(isolation);
-      if (typeof type === "string") out.set("content-type", type);
-      if (noBody) {
-        release();
-        return new Response(null, { status, headers: out });
-      }
-      return new Response(Readable.toWeb(upstream) as ReadableStream, { status, headers: out });
-    } catch {
-      release();
-      return reply("Agent request failed", 502);
-    }
+      upstream.end(body);
+    });
   };
 }

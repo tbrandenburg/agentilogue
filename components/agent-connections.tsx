@@ -221,7 +221,9 @@ export function AgentConnectionsDialog() {
               event.preventDefault();
               const connection = parseAgentConnection(draft);
               if (!connection) {
-                setError("Enter a name and an HTTPS URL (HTTP is allowed on loopback), without credentials, query or fragment.");
+                setError(
+                  "Enter a name and an HTTPS URL (HTTP is allowed on loopback), without credentials, query or fragment.",
+                );
                 return;
               }
               if (connection.authType === "bearer" && !bearerAllowed(connection.url)) {

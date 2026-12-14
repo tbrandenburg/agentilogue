@@ -58,25 +58,47 @@ try {
       if (req.method === "OPTIONS") return res.writeHead(204).end();
       res.setHeader("Content-Type", "application/json");
       if (req.url === "/.well-known/agent-card.json") {
-        return res.end(JSON.stringify({
-          name: "Security fixture", version: "1", description: "Local regression fixture",
-          capabilities: { streaming: false },
-          defaultInputModes: ["text/plain"], defaultOutputModes: ["text/plain"],
-          skills: [], supportedInterfaces: [{ url: remote + "/rpc", protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
-        }));
+        return res.end(
+          JSON.stringify({
+            name: "Security fixture",
+            version: "1",
+            description: "Local regression fixture",
+            capabilities: { streaming: false },
+            defaultInputModes: ["text/plain"],
+            defaultOutputModes: ["text/plain"],
+            skills: [],
+            supportedInterfaces: [
+              { url: remote + "/rpc", protocolBinding: "JSONRPC", protocolVersion: "1.0" },
+            ],
+          }),
+        );
       }
       if (req.url === "/probe") return res.writeHead(200).end("{}");
       let data = "";
       for await (const chunk of req) data += String(chunk);
       const rpc = JSON.parse(data);
-      res.end(JSON.stringify({
-        jsonrpc: "2.0", id: rpc.id,
-        result: { message: { messageId: "fixture-reply", role: "ROLE_AGENT", parts: [
-          { text: "Security fixture response\n\n![tracking image](" + remote + "/probe)\n\n![relative image](/security-e2e-probe)\n\n[External link](https://example.com)" },
-          { url: remote + "/probe", mediaType: "image/png" },
-          { url: remote + "/probe", mediaType: "audio/mpeg", filename: "audio" },
-        ] } },
-      }));
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: rpc.id,
+          result: {
+            message: {
+              messageId: "fixture-reply",
+              role: "ROLE_AGENT",
+              parts: [
+                {
+                  text:
+                    "Security fixture response\n\n![tracking image](" +
+                    remote +
+                    "/probe)\n\n![relative image](/security-e2e-probe)\n\n[External link](https://example.com)",
+                },
+                { url: remote + "/probe", mediaType: "image/png" },
+                { url: remote + "/probe", mediaType: "audio/mpeg", filename: "audio" },
+              ],
+            },
+          },
+        }),
+      );
     });
     fixture.listen(0, "127.0.0.1");
     await once(fixture, "listening");
@@ -153,7 +175,8 @@ try {
   page.on("request", (request) => {
     const url = new URL(request.url());
     if (url.origin === remote) directRequests++;
-    if (url.pathname === "/probe" || url.pathname === "/security-e2e-probe") probeRequests.push(url.pathname);
+    if (url.pathname === "/probe" || url.pathname === "/security-e2e-probe")
+      probeRequests.push(url.pathname);
     if (url.origin === app && url.pathname.startsWith(prefix) && request.method() === "POST") {
       sends.push(request);
     }
@@ -195,7 +218,9 @@ try {
   assert.ok(bounds.x >= 8 && bounds.x + bounds.width <= viewport.width - 8);
   await screenshot("00e-runtime-selection");
   const discovery = page.waitForResponse(
-    (response) => (security ? response.url() === cardUrl : response.url().startsWith(app + prefix)) && response.request().method() === "GET",
+    (response) =>
+      (security ? response.url() === cardUrl : response.url().startsWith(app + prefix)) &&
+      response.request().method() === "GET",
     { timeout: 15_000 },
   );
   await heym.click();
@@ -227,66 +252,72 @@ try {
     summary.status = "passed";
     console.log("SECURITY_E2E_OK no automatic media requests");
   } else {
-  const ids = new Set();
-  let contextId;
-  for (const [index, prompt] of prompts.entries()) {
-    await expect(composer).toBeEnabled();
-    await composer.fill(prompt);
-    await expect(send).toBeEnabled();
-    const responsePromise = page.waitForResponse(
-      (response) =>
-        response.url().startsWith(app + prefix) && response.request().method() === "POST",
-      { timeout },
-    );
-    await send.click();
-    const response = await responsePromise;
-    const request = response.request();
-    assert.equal(target(request.url()).origin, remote);
-    const rpc = request.postDataJSON();
-    assert.equal(rpc.method, "SendMessage");
-    const message = rpc.params.message;
-    assert.ok(message.messageId && !ids.has(message.messageId), "Unique message identity");
-    ids.add(message.messageId);
-    assert.ok(
-      message.parts.some((part) => part.text === prompt),
-      "Expected turn sent",
-    );
-    if (contextId) {
-      assert.equal(message.contextId, contextId, "A2A context carried into the next turn");
-      summary.contextChecks++;
+    const ids = new Set();
+    let contextId;
+    for (const [index, prompt] of prompts.entries()) {
+      await expect(composer).toBeEnabled();
+      await composer.fill(prompt);
+      await expect(send).toBeEnabled();
+      const responsePromise = page.waitForResponse(
+        (response) =>
+          response.url().startsWith(app + prefix) && response.request().method() === "POST",
+        { timeout },
+      );
+      await send.click();
+      const response = await responsePromise;
+      const request = response.request();
+      assert.equal(target(request.url()).origin, remote);
+      const rpc = request.postDataJSON();
+      assert.equal(rpc.method, "SendMessage");
+      const message = rpc.params.message;
+      assert.ok(message.messageId && !ids.has(message.messageId), "Unique message identity");
+      ids.add(message.messageId);
+      assert.ok(
+        message.parts.some((part) => part.text === prompt),
+        "Expected turn sent",
+      );
+      if (contextId) {
+        assert.equal(message.contextId, contextId, "A2A context carried into the next turn");
+        summary.contextChecks++;
+      }
+      assert.equal(response.status(), 200);
+      const body = await response.json();
+      assert.ok(!body.error && body.result, "Expected successful JSON-RPC result");
+      const result = body.result.task ?? body.result.message ?? body.result;
+      contextId = result.contextId ?? result.context_id ?? contextId;
+      await expect(users).toHaveCount(index + 1);
+      await expect(users.nth(index)).toContainText(prompt);
+      await expect(assistants).toHaveCount(index + 1, { timeout });
+      await expect(
+        assistants.nth(index).locator('[data-slot="aui_assistant-message-content"]'),
+      ).toContainText(/\S/, { timeout });
+      // The public search agent can legitimately return zero matches. Verify that
+      // either result state is rendered as readable text, not its raw envelope.
+      await expect(assistants.nth(index)).toContainText(/No results found|\d+ results?/, {
+        timeout,
+      });
+      await expect(assistants.nth(index)).not.toContainText('"results":');
+      await expect(send).toBeVisible({ timeout });
+      await expect(composer).toBeEnabled();
+      await expect(page.getByText("Backend outcome unknown", { exact: true })).toHaveCount(0);
+      assert.equal(sends.length, index + 1, "Exactly one POST per turn");
+      summary.turns.push({
+        turn: index + 1,
+        status: response.status(),
+        context: Boolean(contextId),
+      });
+      await screenshot("0" + (index + 2) + "-turn");
     }
-    assert.equal(response.status(), 200);
-    const body = await response.json();
-    assert.ok(!body.error && body.result, "Expected successful JSON-RPC result");
-    const result = body.result.task ?? body.result.message ?? body.result;
-    contextId = result.contextId ?? result.context_id ?? contextId;
-    await expect(users).toHaveCount(index + 1);
-    await expect(users.nth(index)).toContainText(prompt);
-    await expect(assistants).toHaveCount(index + 1, { timeout });
-    await expect(
-      assistants.nth(index).locator('[data-slot="aui_assistant-message-content"]'),
-    ).toContainText(/\S/, { timeout });
-    // The public search agent can legitimately return zero matches. Verify that
-    // either result state is rendered as readable text, not its raw envelope.
-    await expect(assistants.nth(index)).toContainText(/No results found|\d+ results?/, { timeout });
-    await expect(assistants.nth(index)).not.toContainText('"results":');
-    await expect(send).toBeVisible({ timeout });
-    await expect(composer).toBeEnabled();
-    await expect(page.getByText("Backend outcome unknown", { exact: true })).toHaveCount(0);
-    assert.equal(sends.length, index + 1, "Exactly one POST per turn");
-    summary.turns.push({ turn: index + 1, status: response.status(), context: Boolean(contextId) });
-    await screenshot("0" + (index + 2) + "-turn");
-  }
-  for (const [index, prompt] of prompts.entries()) {
-    await expect(users.nth(index)).toContainText(prompt);
-    await expect(assistants.nth(index)).toContainText(/\S/);
-  }
-  assert.equal(sends.length, prompts.length);
-  assert.equal(directRequests, 0, "Browser must use the same-origin proxy");
-  assert.equal(summary.pageErrors, 0, "No uncaught browser errors");
-  await expect(page.locator(".aui-message-error-root")).toHaveCount(0);
-  summary.status = "passed";
-  console.log("E2E_OK three live Heym turns; context checks: " + summary.contextChecks);
+    for (const [index, prompt] of prompts.entries()) {
+      await expect(users.nth(index)).toContainText(prompt);
+      await expect(assistants.nth(index)).toContainText(/\S/);
+    }
+    assert.equal(sends.length, prompts.length);
+    assert.equal(directRequests, 0, "Browser must use the same-origin proxy");
+    assert.equal(summary.pageErrors, 0, "No uncaught browser errors");
+    await expect(page.locator(".aui-message-error-root")).toHaveCount(0);
+    summary.status = "passed";
+    console.log("E2E_OK three live Heym turns; context checks: " + summary.contextChecks);
   }
 } catch (error) {
   if (page) await screenshot("failure").catch(() => {});
