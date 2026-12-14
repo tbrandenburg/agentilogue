@@ -5,6 +5,7 @@ import type {
   A2AStreamEvent,
   A2ATask,
 } from "@assistant-ui/react-a2a";
+import { searchResultText, searchResultTextPart } from "./a2a-search-results";
 
 const isText = (artifact: A2AArtifact) =>
   artifact.parts.some(
@@ -41,19 +42,43 @@ export async function* withArtifactText<R>(
   }
 }
 
+const searchText = (part: A2APart) =>
+  (part.data === undefined ? undefined : searchResultText(part.data)) ??
+  (part.text === undefined ? undefined : searchResultTextPart(part.text));
+
 const partText = (part: A2APart) =>
+  searchText(part) ??
   part.text ??
   (part.data === undefined ? "" : `\`\`\`json\n${JSON.stringify(part.data, null, 2)}\n\`\`\``);
+
+function withSearchParts(message: A2AMessage): A2AMessage {
+  let changed = false;
+  const parts = message.parts.map((part) => {
+    const text = searchText(part);
+    if (text === undefined) return part;
+    changed = true;
+    const display = { ...part, text, mediaType: "text/plain" };
+    delete display.data;
+    return display;
+  });
+  return changed ? { ...message, parts } : message;
+}
 
 // Non-streaming results keep artifacts in task state; surface their text and JSON data as the
 // task's status message so the maintained runtime renders them.
 export function withResultArtifacts<R extends A2ATask | A2AMessage>(result: R): R {
-  if (!("status" in result) || !result.artifacts?.length) return result;
+  if (!("status" in result)) return withSearchParts(result) as R;
+  const previous = result.status.message;
+  const message = previous && withSearchParts(previous);
+  if (!result.artifacts?.length) {
+    return message !== previous ? { ...result, status: { ...result.status, message } } : result;
+  }
   const texts = result.artifacts
     .map((artifact) => artifact.parts.map(partText).filter(Boolean).join("\n\n"))
     .filter(Boolean);
-  if (!texts.length) return result;
-  const previous = result.status.message;
+  if (!texts.length) {
+    return message !== previous ? { ...result, status: { ...result.status, message } } : result;
+  }
   return {
     ...result,
     status: {
@@ -63,7 +88,7 @@ export function withResultArtifacts<R extends A2ATask | A2AMessage>(result: R): 
         taskId: result.id,
         contextId: result.contextId,
         role: "agent",
-        parts: [...(previous?.parts ?? []), { text: texts.join("\n\n"), mediaType: "text/plain" }],
+        parts: [...(message?.parts ?? []), { text: texts.join("\n\n"), mediaType: "text/plain" }],
       },
     },
   };

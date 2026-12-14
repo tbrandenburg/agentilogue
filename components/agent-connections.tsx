@@ -110,7 +110,7 @@ export function AgentConnectionsDialog() {
           <DialogTitle className="text-lg font-semibold">
             {draft ? (editing ? "Edit agent" : "Add agent") : "External agents"}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-foreground/80">
             {draft
               ? "Configure a connection to an AG-UI or A2A agent."
               : "Manage agents you can use in new conversations."}
@@ -133,17 +133,17 @@ export function AgentConnectionsDialog() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="max-w-full truncate font-medium">{connection.name}</span>
-                          <span className="rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">
+                          <span className="rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-foreground/80">
                             {protocolLabel(connection.protocol)}
                           </span>
                         </div>
                         <p
-                          className="mt-1 truncate text-xs text-muted-foreground"
+                          className="mt-1 truncate text-xs text-foreground/80"
                           title={connection.url}
                         >
                           {connection.url}
                         </p>
-                        {bound && <p className="mt-1 text-xs text-muted-foreground">In use</p>}
+                        {bound && <p className="mt-1 text-xs text-foreground/80">In use</p>}
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
                         <Button
@@ -189,7 +189,7 @@ export function AgentConnectionsDialog() {
                 </div>
                 <div className="grid gap-1 px-4">
                   <p className="font-medium">No external agents yet</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-foreground/80">
                     Add an endpoint to connect your first agent.
                   </p>
                 </div>
@@ -307,7 +307,7 @@ export function AgentConnectionsDialog() {
               </div>
             </label>
             {draft.authType === "bearer" && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-foreground/80">
                 The token is requested when you connect and is not saved.
               </p>
             )}

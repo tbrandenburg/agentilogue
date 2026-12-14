@@ -16,12 +16,14 @@ make e2e-heym
 
 The runner launches the production Next.js server on an ephemeral loopback port
 and a fresh headless Chromium context. It adds the public Heym A2A Agent Card
-through the Agents dialog, selects the runtime, and sends three synthetic turns
+through the Agents dialog, selects the runtime, and sends three synthetic search turns
 in one mounted session. It asserts actual discovery and JSON-RPC success through
 the proxy, distinct message IDs, one send per turn, rendered replies, retained
 transcript, and idle composer state. If Heym returns a context ID, the next
 request must carry it; the report records how many continuity checks ran.
-It does not assert exact generated wording or claim persistence across reloads.
+The picker must stay within the viewport. Each search must render a readable result count
+or empty state instead of the raw JSON envelope. The public search service can return zero
+matches; this does not prove semantic conversation memory or persistence across reloads.
 
 No browser route interception, fabricated output, account credentials, or
 application-only hooks are used. Only synthetic prompts go to Heym. Screenshots

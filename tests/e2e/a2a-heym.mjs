@@ -17,9 +17,9 @@ const prefix = "/api/agent-proxy/";
 const delay = (ms) => new Promise((done) => setTimeout(done, ms));
 const timeout = 90_000;
 const prompts = [
-  "What is Heym? Please answer briefly.",
-  "What are the main benefits of the solution you just described?",
-  "Summarize our conversation in three short bullet points.",
+  "Heym",
+  "agent",
+  "zz-agentilogue-e2e-no-matching-result-zz",
 ];
 const summary = { status: "failed", turns: [], contextChecks: 0, pageErrors: 0, screenshots: [] };
 let browser, page, child, scratch, log;
@@ -155,6 +155,12 @@ try {
   const heym = page.getByRole("option", { name: "Heym E2E · A2A", exact: true });
   await expect(heym).toBeVisible();
   await expect(page.getByRole("group", { name: "External agents" })).toBeVisible();
+  const popup = page.getByRole("listbox");
+  const bounds = await popup.boundingBox();
+  const viewport = page.viewportSize();
+  assert.ok(bounds && viewport, "Runtime popup has measurable bounds");
+  assert.ok(bounds.y >= 8 && bounds.y + bounds.height <= viewport.height - 8);
+  assert.ok(bounds.x >= 8 && bounds.x + bounds.width <= viewport.width - 8);
   await screenshot("00e-runtime-selection");
   const discovery = page.waitForResponse(
     (response) => response.url().startsWith(app + prefix) && response.request().method() === "GET",
@@ -211,6 +217,10 @@ try {
     await expect(
       assistants.nth(index).locator('[data-slot="aui_assistant-message-content"]'),
     ).toContainText(/\S/, { timeout });
+    // The public search agent can legitimately return zero matches. Verify that
+    // either result state is rendered as readable text, not its raw envelope.
+    await expect(assistants.nth(index)).toContainText(/No results found|\d+ results?/, { timeout });
+    await expect(assistants.nth(index)).not.toContainText('"results":');
     await expect(send).toBeVisible({ timeout });
     await expect(composer).toBeEnabled();
     await expect(page.getByText("Backend outcome unknown", { exact: true })).toHaveCount(0);

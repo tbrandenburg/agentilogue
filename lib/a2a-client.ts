@@ -89,7 +89,7 @@ export class A2AInterfaceClient extends A2AClient {
     );
     const value = isRecord(result) ? (result.task ?? result.message ?? result) : result;
     if (isTask(value)) return withResultArtifacts(value);
-    if (isMessage(value)) return value;
+    if (isMessage(value)) return withResultArtifacts(value);
     throw new Error("Invalid A2A SendMessage response: expected a task or message.");
   }
 
