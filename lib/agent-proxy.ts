@@ -1,0 +1,173 @@
+import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { lookup, type LookupAddress } from "node:dns";
+import { BlockList, isIP, type LookupFunction } from "node:net";
+import { Readable } from "node:stream";
+import { isTrustedLocalRequest } from "./agent/http-handlers";
+
+const PREFIX = "/api/agent-proxy/";
+const MAX_BODY = 1024 * 1024;
+const FORWARDED = ["authorization", "content-type", "accept", "a2a-version", "a2a-extensions"];
+
+const blocked = new BlockList();
+for (const [net, bits] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["224.0.0.0", 3],
+] as const)
+  blocked.addSubnet(net, bits, "ipv4");
+for (const [net, bits] of [
+  ["::", 128],
+  ["::1", 128],
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["ff00::", 8],
+  ["fec0::", 10],
+] as const)
+  blocked.addSubnet(net, bits, "ipv6");
+
+const groups = (address: string) => {
+  const [head = "", tail] = address.split("::");
+  const side = (part: string) => (part ? part.split(":").map((hex) => parseInt(hex, 16)) : []);
+  const left = side(head);
+  const right = tail === undefined ? [] : side(tail);
+  return [...left, ...Array<number>(8 - left.length - right.length).fill(0), ...right];
+};
+const dotted = (high: number = 0, low: number = 0) =>
+  [high >> 8, high & 255, low >> 8, low & 255].join(".");
+
+// IPv6 forms that embed an IPv4 address (mapped, NAT64, 6to4, SIIT, compatible) are judged by it.
+export function isPublicAddress(address: string) {
+  const bare = address.replace(/^\[|\]$/g, "");
+  if (isIP(bare) === 4) return !blocked.check(bare, "ipv4");
+  const dottedTail = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(bare);
+  if (dottedTail) {
+    const [a = 0, b = 0, c = 0, d = 0] = dottedTail[2]!.split(".").map(Number);
+    return isPublicAddress(
+      `${dottedTail[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`,
+    );
+  }
+  if (isIP(bare) !== 6 || blocked.check(bare, "ipv6")) return false;
+  const g = groups(bare);
+  const zero = (from: number, to: number) => g.slice(from, to).every((value) => value === 0);
+  if (zero(0, 6)) return false;
+  if (zero(0, 4) && g[4] === 0xffff && (g[5] === 0xffff || g[5] === 0))
+    return isPublicAddress(dotted(g[6], g[7]));
+  if (g[0] === 0x64 && g[1] === 0xff9b && zero(2, 6)) return isPublicAddress(dotted(g[6], g[7]));
+  if (g[0] === 0x2002) return isPublicAddress(dotted(g[1], g[2]));
+  return true;
+}
+
+const reply = (error: string, status: number) =>
+  Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+
+function parseTarget(request: Request) {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith(PREFIX)) return null;
+  const [scheme, host, ...rest] = url.pathname.slice(PREFIX.length).split("/");
+  if (!host || (scheme !== "http" && scheme !== "https")) return null;
+  try {
+    const target = new URL(`${scheme}://${host}/${rest.join("/")}${url.search}`);
+    return target.username || target.password || target.hash || target.host !== host.toLowerCase()
+      ? null
+      : target;
+  } catch {
+    return null;
+  }
+}
+
+// The connection is made to the address that passed the check, which prevents DNS rebinding.
+export const guardedLookup =
+  (allow: (address: string) => boolean): LookupFunction =>
+  (host, options, done) =>
+    lookup(host, { all: true }, (error, addresses) => {
+      if (error) return done(error, "", 4);
+      if (!addresses.length || !addresses.every((entry) => allow(entry.address)))
+        return done(new Error("Blocked address"), "", 4);
+      if (options.all) return (done as unknown as AllDone)(null, addresses);
+      return done(null, addresses[0]!.address, addresses[0]!.family);
+    });
+
+type AllDone = (error: Error | null, addresses: LookupAddress[]) => void;
+
+async function readBody(request: Request) {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = request.body?.getReader();
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_BODY) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+export function createAgentProxyHandler(allow: (address: string) => boolean = isPublicAddress) {
+  return async function proxy(request: Request): Promise<Response> {
+    if (!isTrustedLocalRequest(request, false)) return reply("Untrusted agent request", 403);
+    if (!["GET", "POST", "DELETE"].includes(request.method))
+      return reply("Method not allowed", 405);
+    const target = parseTarget(request);
+    if (!target) return reply("Invalid agent target", 400);
+    if (isIP(target.hostname.replace(/^\[|\]$/g, "")) && !allow(target.hostname))
+      return reply("Agent target is not allowed", 403);
+    const declared = Number(request.headers.get("content-length") ?? 0);
+    if (declared > MAX_BODY) return reply("Request too large", 413);
+    const body = request.method === "GET" ? undefined : await readBody(request);
+    if (body === null) return reply("Request too large", 413);
+    const headers: Record<string, string> = {};
+    for (const name of FORWARDED) {
+      const value = request.headers.get(name);
+      if (value) headers[name] = value;
+    }
+    if (body?.length) headers["content-length"] = String(body.length);
+    const send = target.protocol === "https:" ? httpsRequest : httpRequest;
+    return new Promise<Response>((resolve) => {
+      const upstream = send(
+        target,
+        {
+          method: request.method,
+          headers,
+          signal: request.signal,
+          timeout: 60_000,
+          lookup: guardedLookup(allow),
+        },
+        (response) => {
+          const status = response.statusCode ?? 502;
+          if (status >= 300 && status < 400) {
+            response.resume();
+            return resolve(reply("Agent redirects are not followed", 502));
+          }
+          const out = new Headers({
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+          });
+          const type = (response.headers as IncomingHttpHeaders)["content-type"];
+          if (type) out.set("content-type", type);
+          const noBody = status === 204 || status === 205 || status === 304;
+          resolve(
+            new Response(noBody ? null : (Readable.toWeb(response) as ReadableStream), {
+              status,
+              headers: out,
+            }),
+          );
+        },
+      );
+      upstream.on("timeout", () => upstream.destroy(new Error("timeout")));
+      upstream.on("error", () => resolve(reply("Agent request failed", 502)));
+      upstream.end(body);
+    });
+  };
+}

@@ -3,7 +3,7 @@
 import { useAgUiRuntime } from "@assistant-ui/react-ag-ui";
 import { HttpAgent, type RunAgentInput } from "@ag-ui/client";
 import { useMemo, useState } from "react";
-import { agentFetchOptions, agentHeaders } from "@/lib/agent-connection";
+import { agentFetchOptions, agentHeaders, agentUrl } from "@/lib/agent-connection";
 import { ExternalAgentThread, type ExternalSessionProps } from "./external-agent-session";
 
 export class LocalHttpAgent extends HttpAgent {
@@ -18,7 +18,7 @@ export function ConnectedAgUi(props: ExternalSessionProps) {
   const agent = useMemo(
     () =>
       new LocalHttpAgent({
-        url: connection.url,
+        url: agentUrl(connection.url),
         threadId: session.id,
         headers: agentHeaders(token),
       }),

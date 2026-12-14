@@ -16,7 +16,7 @@ const json = (value: unknown, status = 200) =>
     headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
   });
 
-const isTrustedLocalRequest = (request: Request, requireJson: boolean): boolean => {
+export const isTrustedLocalRequest = (request: Request, requireJson: boolean): boolean => {
   const host = request.headers.get("host");
   const origin = request.headers.get("origin");
   const referer = request.headers.get("referer");

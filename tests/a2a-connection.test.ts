@@ -36,8 +36,7 @@ describe("A2A external connection", () => {
       "http://user:pw@127.0.0.1:9999/a",
       url + "/a?x=1",
       url + "/a#h",
-      "http://example.com/a",
-      "https://127.0.0.1:9999/a",
+      "ftp://example.com/a",
     ])
       assert.equal(parseAgentConnection({ ...entry, url: bad }), null, bad);
     const agui = {
@@ -50,6 +49,20 @@ describe("A2A external connection", () => {
       entry,
       agui,
     ]);
+  });
+  it("accepts remote same-origin interfaces only", () => {
+    const remote = "https://agent.example.com";
+    const at = (iface: string) => ({
+      ...card,
+      supportedInterfaces: [
+        { url: iface, protocolBinding: "JSONRPC" as const, protocolVersion: "1.0" },
+      ],
+    });
+    assert.deepEqual(selectA2AInterface(at(remote + "/a2a"), remote, false), {
+      binding: "JSONRPC",
+      url: remote + "/a2a",
+    });
+    assert.equal(selectA2AInterface(at("https://evil.example.com/a2a"), remote, false), null);
   });
   it("only accepts the explicitly configured compatible HTTP binding", () => {
     assert.equal(supportsA2ACard(card, url, false), true);

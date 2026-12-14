@@ -6,7 +6,7 @@ import {
 } from "@assistant-ui/react-a2a";
 import { a2aCardUrl, type A2AInterface } from "./a2a-connection";
 import { withArtifactText, withResultArtifacts } from "./a2a-artifact-text";
-import { agentFetchOptions, agentHeaders } from "./agent-connection";
+import { agentFetchOptions, agentHeaders, agentUrl } from "./agent-connection";
 
 type Fetcher = (path: string, init: RequestInit) => Promise<unknown>;
 
@@ -23,7 +23,7 @@ export async function fetchA2ACard(
   signal: AbortSignal,
 ): Promise<A2AAgentCard> {
   const discovery = new A2AClient({
-    baseUrl: new URL(url).origin,
+    baseUrl: agentUrl(new URL(url).origin),
     headers: agentHeaders(token),
     fetchOptions: agentFetchOptions,
   });
@@ -53,7 +53,7 @@ export class A2AInterfaceClient extends A2AClient {
     token: string | undefined,
   ) {
     super({
-      baseUrl: iface.url,
+      baseUrl: agentUrl(iface.url),
       headers: agentHeaders(token),
       fetchOptions: agentFetchOptions,
     });

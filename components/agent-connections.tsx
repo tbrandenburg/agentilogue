@@ -142,7 +142,7 @@ export function AgentConnectionsDialog() {
               event.preventDefault();
               const connection = parseAgentConnection(draft);
               if (!connection) {
-                setError("Enter a name and local HTTP URL without credentials, query or fragment.");
+                setError("Enter a name and an http(s) URL without credentials, query or fragment.");
                 return;
               }
               if (external.boundIds.includes(connection.id)) {

@@ -10,9 +10,18 @@ export function isLocalAgentOrigin(value: string) {
 }
 
 export function isAgentEndpoint(value: string) {
-  if (!isLocalAgentOrigin(value)) return false;
-  const url = new URL(value);
-  return !url.username && !url.password && !url.hash && !url.search;
+  try {
+    const url = new URL(value);
+    return (
+      ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      !url.search
+    );
+  } catch {
+    return false;
+  }
 }
 
 export const protocolLabel = (protocol: "ag-ui" | "a2a") => (protocol === "a2a" ? "A2A" : "AG-UI");
@@ -59,3 +68,11 @@ export const agentHeaders = (token?: string): Record<string, string> =>
   token ? { Authorization: `Bearer ${token}` } : {};
 
 export const agentFetchOptions = { redirect: "error", credentials: "omit" } as const;
+
+// Loopback agents are called directly; any other host goes through the same-origin proxy, which
+// receives the target as /api/agent-proxy/<scheme>/<host>/<path>.
+export function agentUrl(value: string, appOrigin?: string) {
+  if (isLocalAgentOrigin(value)) return value;
+  const url = new URL(value);
+  return `${appOrigin ?? window.location.origin}/api/agent-proxy/${url.protocol.slice(0, -1)}/${url.host}${url.pathname}`;
+}
