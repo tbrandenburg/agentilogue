@@ -20,11 +20,6 @@ jobs:
       - run: node scripts/check-runtimes.cjs
       - run: bun install --frozen-lockfile
       - run: make format
-      - name: Show exact formatter diff
-        if: failure()
-        run: |
-          bun run format:fix components/agent-connections.tsx components/assistant-ui/elements/session-controls.tsx lib/a2a-artifact-text.ts lib/a2a-client.ts lib/a2a-search-results.ts tests/a2a-client.test.ts tests/e2e/a2a-heym.mjs docs/live-heym-e2e.md
-          git diff -- components/agent-connections.tsx components/assistant-ui/elements/session-controls.tsx lib/a2a-artifact-text.ts lib/a2a-client.ts lib/a2a-search-results.ts tests/a2a-client.test.ts tests/e2e/a2a-heym.mjs docs/live-heym-e2e.md
 
   lint:
     name: Lint
