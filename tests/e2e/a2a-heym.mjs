@@ -21,10 +21,15 @@ const prompts = [
   "What are the main benefits of the solution you just described?",
   "Summarize our conversation in three short bullet points.",
 ];
-const summary = { status: "failed", turns: [], contextChecks: 0, pageErrors: 0 };
+const summary = { status: "failed", turns: [], contextChecks: 0, pageErrors: 0, screenshots: [] };
 let browser, page, child, scratch, log;
 
 await mkdir(output, { recursive: true });
+
+async function screenshot(name) {
+  await page.screenshot({ path: join(output, name + ".png"), animations: "disabled" });
+  summary.screenshots.push(name + ".png");
+}
 
 async function stop() {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
@@ -123,29 +128,38 @@ try {
   });
 
   await page.goto(app);
-  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  const agents = page.getByRole("button", { name: "Agents", exact: true });
+  await expect(agents).toBeVisible();
+  await screenshot("00a-startup");
+  await agents.click();
   const dialog = page.getByRole("dialog", { name: "External agents" });
+  await expect(dialog).toBeVisible();
+  await screenshot("00b-agents-dialog");
   await dialog.getByRole("button", { name: "Add agent" }).click();
   await dialog.getByLabel("Protocol").selectOption("a2a");
   await dialog.getByLabel("Name", { exact: true }).fill("Heym E2E");
   await dialog.getByLabel("Server or Agent Card URL").fill(cardUrl);
+  await screenshot("00c-agent-configuration");
   await dialog.getByRole("button", { name: "Save agent" }).click();
   await expect(dialog.getByText("Heym E2E · A2A")).toBeVisible();
+  await screenshot("00d-agent-saved");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.getByRole("combobox", { name: "Run with", exact: true }).click();
+  const heym = page.getByRole("option", { name: "Heym E2E · A2A", exact: true });
+  await expect(heym).toBeVisible();
+  await screenshot("00e-runtime-selection");
   const discovery = page.waitForResponse(
-    (response) =>
-      response.url().startsWith(app + prefix) && response.request().method() === "GET",
+    (response) => response.url().startsWith(app + prefix) && response.request().method() === "GET",
     { timeout: 15_000 },
   );
-  await page.getByRole("option", { name: "Heym E2E · A2A", exact: true }).click();
+  await heym.click();
   const discovered = await discovery;
   assert.equal(discovered.status(), 200);
   assert.equal(target(discovered.url()).href, cardUrl);
   assert.equal((await discovered.json()).name, card.name);
   await expect(page.getByText("A2A ready", { exact: true })).toBeVisible();
-  await page.screenshot({ path: join(output, "01-ready.png") });
+  await screenshot("01-ready");
 
   const composer = page.getByRole("textbox", { name: "Message input" });
   const send = page.getByRole("button", { name: "Send message", exact: true });
@@ -158,8 +172,7 @@ try {
     await composer.fill(prompt);
     await expect(send).toBeEnabled();
     const responsePromise = page.waitForResponse(
-      (response) =>
-        response.url().startsWith(app + prefix) && response.request().method() === "POST",
+      (response) => response.url().startsWith(app + prefix) && response.request().method() === "POST",
       { timeout },
     );
     await send.click();
@@ -192,7 +205,7 @@ try {
     await expect(page.getByText("Backend outcome unknown", { exact: true })).toHaveCount(0);
     assert.equal(sends.length, index + 1, "Exactly one POST per turn");
     summary.turns.push({ turn: index + 1, status: response.status(), context: Boolean(contextId) });
-    await page.screenshot({ path: join(output, "0" + (index + 2) + "-turn.png") });
+    await screenshot("0" + (index + 2) + "-turn");
   }
   for (const [index, prompt] of prompts.entries()) {
     await expect(users.nth(index)).toContainText(prompt);
@@ -205,7 +218,7 @@ try {
   summary.status = "passed";
   console.log("E2E_OK three live Heym turns; context checks: " + summary.contextChecks);
 } catch (error) {
-  if (page) await page.screenshot({ path: join(output, "failure.png") }).catch(() => {});
+  if (page) await screenshot("failure").catch(() => {});
   throw error;
 } finally {
   try {

@@ -32,6 +32,12 @@ and exits nonzero, not as passing acceptance. The production proxy's own failure
 after a successful preflight fail the check. The app and browser are disposed
 after the run.
 
+The screenshot sequence is `00a-startup.png`, `00b-agents-dialog.png`,
+`00c-agent-configuration.png`, `00d-agent-saved.png`,
+`00e-runtime-selection.png`, `01-ready.png`, then `02-turn.png`, `03-turn.png`
+and `04-turn.png`. A browser failure also attempts `failure.png`.
+The report lists the screenshots actually captured.
+
 The existing `node tests/e2e/agent-proxy.mjs` remains a separate HTTP-level
 routing/security proof. This browser test covers JSON-RPC only; remote AG-UI,
 A2A HTTP+JSON, cancellation, authenticated remote browser flows and persistent

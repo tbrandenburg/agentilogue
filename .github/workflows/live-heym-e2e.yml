@@ -3,26 +3,26 @@ name: Live Heym E2E
 on:
   workflow_dispatch:
   schedule:
-    - cron: '23 4 * * 2'
+    - cron: "23 4 * * 2"
   # External availability is not a required merge gate.
   pull_request:
     paths:
-      - 'tests/e2e/**'
-      - 'lib/a2a-*.ts'
-      - 'lib/agent-proxy.ts'
-      - 'lib/agent-connection.ts'
-      - 'lib/agent/http-handlers.ts'
-      - 'app/api/agent-proxy/**'
-      - 'app/a2a-session.tsx'
-      - 'app/external-agent-session.tsx'
-      - 'app/assistant.tsx'
-      - 'components/agent-connections.tsx'
-      - 'components/assistant-ui/**'
-      - 'next.config.ts'
-      - 'Makefile'
-      - 'package.json'
-      - 'bun.lock'
-      - '.github/workflows/live-heym-e2e.yml'
+      - "tests/e2e/**"
+      - "lib/a2a-*.ts"
+      - "lib/agent-proxy.ts"
+      - "lib/agent-connection.ts"
+      - "lib/agent/http-handlers.ts"
+      - "app/api/agent-proxy/**"
+      - "app/a2a-session.tsx"
+      - "app/external-agent-session.tsx"
+      - "app/assistant.tsx"
+      - "components/agent-connections.tsx"
+      - "components/assistant-ui/**"
+      - "next.config.ts"
+      - "Makefile"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/live-heym-e2e.yml"
 
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
       - run: bunx playwright install --with-deps chromium
       - run: make build
         env:
-          NEXT_TELEMETRY_DISABLED: '1'
+          NEXT_TELEMETRY_DISABLED: "1"
       - name: Live anonymous Heym A2A
         run: make e2e-heym
       - uses: actions/upload-artifact@v7
