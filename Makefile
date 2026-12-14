@@ -1,4 +1,4 @@
-.PHONY: format lint audit test build release publish assistant-ui-upstream-check
+.PHONY: format lint audit test build release publish assistant-ui-upstream-check e2e-heym
 
 format:
 	bun run format
@@ -11,6 +11,9 @@ audit:
 
 test:
 	bun run test
+
+e2e-heym:
+	bun run test:e2e:heym
 
 build:
 	bun run build
