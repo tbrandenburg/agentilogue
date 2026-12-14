@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, type PropsWithChildren 
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import {
+  bearerAllowed,
   isLocalAgentOrigin,
   parseAgentConnection,
   parseAgentConnections,
@@ -143,6 +144,10 @@ export function AgentConnectionsDialog() {
               const connection = parseAgentConnection(draft);
               if (!connection) {
                 setError("Enter a name and an http(s) URL without credentials, query or fragment.");
+                return;
+              }
+              if (connection.authType === "bearer" && !bearerAllowed(connection.url)) {
+                setError("Bearer tokens require an https URL (or a loopback address).");
                 return;
               }
               if (external.boundIds.includes(connection.id)) {

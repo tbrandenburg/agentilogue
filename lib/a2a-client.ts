@@ -22,14 +22,15 @@ export async function fetchA2ACard(
   token: string | undefined,
   signal: AbortSignal,
 ): Promise<A2AAgentCard> {
+  const card = new URL(a2aCardUrl(url));
+  const wellKnown = card.pathname === "/.well-known/agent-card.json";
   const discovery = new A2AClient({
-    baseUrl: agentUrl(new URL(url).origin),
+    baseUrl: agentUrl(wellKnown ? card.origin : card.href),
     headers: agentHeaders(token),
     fetchOptions: agentFetchOptions,
   });
-  const card = new URL(a2aCardUrl(url));
-  if (card.pathname === "/.well-known/agent-card.json") return discovery.getAgentCard(signal);
-  const raw = await fetcher(discovery)(card.pathname, { signal });
+  if (wellKnown) return discovery.getAgentCard(signal);
+  const raw = await fetcher(discovery)("", { signal });
   if (!isRecord(raw) || typeof raw.name !== "string" || !Array.isArray(raw.supportedInterfaces))
     throw new Error("Invalid A2A agent card response");
   return {

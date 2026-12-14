@@ -5,6 +5,15 @@ import { after, before, describe, it } from "node:test";
 import { createAgentProxyHandler, guardedLookup, isPublicAddress } from "@/lib/agent-proxy";
 
 const APP = "http://localhost:3000";
+// "scheme/host/path?query" -> /<base64url(scheme://host)>/path?query; "!raw" bypasses encoding.
+const encode = (target: string) => {
+  if (target.startsWith("!")) return target.slice(1);
+  const [scheme, host, ...rest] = target.split("/");
+  const path = rest.join("/");
+  const [pathOnly = "", query] = path.split("?");
+  const base = Buffer.from(`${scheme}://${host}`).toString("base64url");
+  return `${base}${pathOnly ? `/${pathOnly}` : ""}${query === undefined ? "" : `?${query}`}`;
+};
 
 describe("agent proxy", () => {
   let server: Server;
@@ -20,7 +29,7 @@ describe("agent proxy", () => {
     headers: Record<string, string> = {},
   ) =>
     handler(
-      new Request(`${APP}/api/agent-proxy/${target}`, {
+      new Request(`${APP}/api/agent-proxy/${encode(target)}`, {
         ...init,
         headers: { host: "localhost:3000", origin: APP, ...headers },
       }),
@@ -39,6 +48,15 @@ describe("agent proxy", () => {
         response.writeHead(200, { "content-type": "text/event-stream" });
         response.write("data: one\n\n");
         setTimeout(() => response.end("data: two\n\n"), 20);
+        return;
+      }
+      if (request.url === "/html") {
+        response.writeHead(200, { "content-type": "text/html" }).end("<script>1</script>");
+        return;
+      }
+      if (request.url === "/vnd") {
+        response.writeHead(200, { "content-type": "application/problem+json; charset=utf-8" });
+        response.end("{}");
         return;
       }
       response.writeHead(201, { "content-type": "application/json", "set-cookie": "a=b" });
@@ -74,6 +92,7 @@ describe("agent proxy", () => {
   it("rejects bad schemes, credentials, methods and untrusted origins", async () => {
     assert.equal((await call(open, `ftp/127.0.0.1:${port}/x`)).status, 400);
     assert.equal((await call(open, `http/user:pw@127.0.0.1:${port}/x`)).status, 400);
+    assert.equal((await call(open, "!not*base64/x")).status, 400);
     assert.equal(
       (await call(open, `http/127.0.0.1:${port}/x`, { method: "PUT", body: "x" })).status,
       405,
@@ -93,7 +112,6 @@ describe("agent proxy", () => {
       `http/127.0.0.1:${port}/a2a/message:send?x=1`,
       { method: "POST", body: '{"hi":1}' },
       {
-        authorization: "Bearer tok",
         "content-type": "application/json",
         "a2a-version": "1.0",
         cookie: "session=secret",
@@ -105,7 +123,7 @@ describe("agent proxy", () => {
     assert.equal(response.headers.get("set-cookie"), null);
     assert.equal(seen?.url, "/a2a/message:send?x=1");
     assert.equal(seen?.body, '{"hi":1}');
-    assert.equal(seen?.headers.authorization, "Bearer tok");
+    assert.equal(seen?.headers["content-type"], "application/json");
     assert.equal(seen?.headers["a2a-version"], "1.0");
     assert.equal(seen?.headers.cookie, undefined);
     assert.equal(seen?.headers["x-other"], undefined);
@@ -118,6 +136,92 @@ describe("agent proxy", () => {
     const stream = await call(open, `http/127.0.0.1:${port}/sse`);
     assert.equal(stream.headers.get("content-type"), "text/event-stream");
     assert.equal(await stream.text(), "data: one\n\ndata: two\n\n");
+  });
+
+  it("only passes protocol media types and isolates responses", async () => {
+    const html = await call(open, `http/127.0.0.1:${port}/html`);
+    assert.equal(html.status, 502);
+    assert.equal(html.headers.get("content-type")?.includes("html"), false);
+    assert.equal((await html.json()).error, "Unsupported agent response type");
+    const vnd = await call(open, `http/127.0.0.1:${port}/vnd`);
+    assert.equal(vnd.status, 200);
+    assert.equal(vnd.headers.get("content-security-policy"), "default-src 'none'; sandbox");
+    assert.equal(vnd.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(vnd.headers.get("cache-control"), "no-store");
+  });
+
+  it("blocks document navigations", async () => {
+    seen = null;
+    const navigations: Record<string, string>[] = [
+      { "sec-fetch-dest": "document" },
+      { "sec-fetch-dest": "iframe" },
+      { "sec-fetch-mode": "navigate" },
+    ];
+    for (const headers of navigations) {
+      const response = await call(open, `http/127.0.0.1:${port}/x`, {}, headers);
+      assert.equal(response.status, 403);
+    }
+    const fetched = await call(
+      open,
+      `http/127.0.0.1:${port}/x`,
+      {},
+      { "sec-fetch-dest": "empty", "sec-fetch-mode": "cors" },
+    );
+    assert.equal(fetched.status, 201);
+  });
+
+  it("keeps trailing slashes and appended client paths intact", async () => {
+    const enc = (value: string) => Buffer.from(value).toString("base64url");
+    const base = `http://127.0.0.1:${port}`;
+    const fetchPath = async (path: string) => {
+      await open(
+        new Request(`${APP}/api/agent-proxy/${path}`, {
+          headers: { host: "localhost:3000", origin: APP },
+        }),
+      );
+      return seen?.url;
+    };
+    assert.equal(await fetchPath(enc(base)), "/");
+    assert.equal(await fetchPath(`${enc(`${base}/card/`)}`), "/card/");
+    assert.equal(await fetchPath(enc(`${base}/ep`)), "/ep");
+    assert.equal(await fetchPath(`${enc(`${base}/v/`)}/message:send`), "/v/message:send");
+    assert.equal(
+      await fetchPath(`${enc(base)}/.well-known/agent-card.json`),
+      "/.well-known/agent-card.json",
+    );
+  });
+
+  it("rejects credentials sent to plain http targets", async () => {
+    seen = null;
+    const response = await call(
+      open,
+      `http/127.0.0.1:${port}/x`,
+      {},
+      { authorization: "Bearer t" },
+    );
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "Credentials require an https agent endpoint");
+    assert.equal(seen, null);
+  });
+
+  it("allows only global unicast IPv6 outside special-purpose ranges", () => {
+    for (const bad of [
+      "2001::1",
+      "2001:1::1",
+      "2001:db8::1",
+      "2002::1",
+      "3fff::1",
+      "5f00::1",
+      "2620:4f:8000::1",
+      "4000::1",
+      "fe80::1",
+      "fd00::1",
+      "::",
+      "ff02::1",
+    ])
+      assert.equal(isPublicAddress(bad), false, bad);
+    for (const ok of ["2001:4860:4860::8888", "2606:4700::1", "2a00:1450::1", "3ffe::1"])
+      assert.equal(isPublicAddress(ok), true, ok);
   });
 
   it("blocks IPv6 forms embedding private IPv4 and keeps public addresses", () => {
@@ -155,15 +259,30 @@ describe("agent proxy", () => {
     assert.equal(seen, null);
   });
 
-  it("rejects a lookup that mixes public and private addresses", async () => {
-    const result = await new Promise<{ error: Error | null; address: unknown }>((resolve) =>
-      guardedLookup((address) => address === "8.8.8.8")(
-        "localhost",
-        { all: true },
-        (error, address) => resolve({ error, address }),
-      ),
+  const lookupWith = (addresses: string[], allow: (address: string) => boolean) =>
+    new Promise<{ error: Error | null; address: unknown }>((resolve) =>
+      guardedLookup(allow, (_host, _options, done) =>
+        done(
+          null,
+          addresses.map((address) => ({ address, family: 4 })),
+        ),
+      )("agent.test", { all: false }, (error, address) => resolve({ error, address })),
     );
+
+  it("rejects a lookup that mixes public and private addresses", async () => {
+    const result = await lookupWith(["8.8.8.8", "10.0.0.1"], isPublicAddress);
     assert.equal(result.error?.message, "Blocked address");
     assert.equal(result.address, "");
+  });
+
+  it("rejects a lookup that only resolves private addresses", async () => {
+    const result = await lookupWith(["10.0.0.1", "127.0.0.1"], isPublicAddress);
+    assert.equal(result.error?.message, "Blocked address");
+  });
+
+  it("connects to the validated address when all are public", async () => {
+    const result = await lookupWith(["8.8.8.8", "1.1.1.1"], isPublicAddress);
+    assert.equal(result.error, null);
+    assert.equal(result.address, "8.8.8.8");
   });
 });

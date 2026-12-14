@@ -5,6 +5,7 @@ import {
   agentHeaders,
   isAgentEndpoint,
   agentUrl,
+  bearerAllowed,
   parseAgentConnection,
   parseAgentConnections,
   serializeAgentConnections,
@@ -41,14 +42,20 @@ describe("external agent connection", () => {
   it("routes remote agents through the same-origin proxy and loopback directly", () => {
     const app = "http://localhost:3000";
     assert.equal(agentUrl("http://127.0.0.1:8000/agent", app), "http://127.0.0.1:8000/agent");
-    assert.equal(
-      agentUrl("https://heym.run/a2a", app),
-      "http://localhost:3000/api/agent-proxy/https/heym.run/a2a",
-    );
-    assert.equal(
-      agentUrl("http://example.com:81", app),
-      "http://localhost:3000/api/agent-proxy/http/example.com:81/",
-    );
+    const enc = (value: string) => Buffer.from(value).toString("base64url");
+    for (const value of [
+      "https://heym.run",
+      "https://heym.run/",
+      "https://heym.run/a2a/",
+      "http://example.com:81/x",
+    ])
+      assert.equal(agentUrl(value, app), `${app}/api/agent-proxy/${enc(value)}`);
+    assert.equal(/[/=+]/.test(agentUrl("https://h/ä?", app).slice(app.length + 17)), false);
+  });
+  it("allows bearer tokens only over https or loopback", () => {
+    assert.equal(bearerAllowed("https://heym.run"), true);
+    assert.equal(bearerAllowed("http://127.0.0.1:9"), true);
+    assert.equal(bearerAllowed("http://example.com"), false);
   });
   it("only persists metadata and rejects malformed storage", () => {
     const parsed = parseAgentConnection({ ...profile, token: "secret" });

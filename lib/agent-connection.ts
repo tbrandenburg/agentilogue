@@ -70,9 +70,17 @@ export const agentHeaders = (token?: string): Record<string, string> =>
 export const agentFetchOptions = { redirect: "error", credentials: "omit" } as const;
 
 // Loopback agents are called directly; any other host goes through the same-origin proxy, which
-// receives the target as /api/agent-proxy/<scheme>/<host>/<path>.
+// receives the base URL as /api/agent-proxy/<base64url(url)>. Clients append their own paths.
 export function agentUrl(value: string, appOrigin?: string) {
   if (isLocalAgentOrigin(value)) return value;
-  const url = new URL(value);
-  return `${appOrigin ?? window.location.origin}/api/agent-proxy/${url.protocol.slice(0, -1)}/${url.host}${url.pathname}`;
+  return `${appOrigin ?? window.location.origin}/api/agent-proxy/${btoa(
+    String.fromCharCode(...new TextEncoder().encode(value)),
+  )
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "")}`;
 }
+
+// A bearer token may only travel to https agents or to loopback ones.
+export const bearerAllowed = (value: string) =>
+  isLocalAgentOrigin(value) || value.startsWith("https://");

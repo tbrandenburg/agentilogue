@@ -24,14 +24,16 @@ for (const [net, bits] of [
 ] as const)
   blocked.addSubnet(net, bits, "ipv4");
 for (const [net, bits] of [
-  ["::", 128],
-  ["::1", 128],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["ff00::", 8],
-  ["fec0::", 10],
+  ["2001::", 23],
+  ["2001:db8::", 32],
+  ["2002::", 16],
+  ["2620:4f:8000::", 48],
+  ["3fff::", 20],
+  ["5f00::", 16],
 ] as const)
   blocked.addSubnet(net, bits, "ipv6");
+const globalUnicast = new BlockList();
+globalUnicast.addSubnet("2000::", 3, "ipv6");
 
 const groups = (address: string) => {
   const [head = "", tail] = address.split("::");
@@ -43,7 +45,8 @@ const groups = (address: string) => {
 const dotted = (high: number = 0, low: number = 0) =>
   [high >> 8, high & 255, low >> 8, low & 255].join(".");
 
-// IPv6 forms that embed an IPv4 address (mapped, NAT64, 6to4, SIIT, compatible) are judged by it.
+// IPv4 is a denylist. IPv6 is an allowlist: global unicast 2000::/3 minus special-purpose ranges;
+// forms embedding an IPv4 address (mapped, NAT64, SIIT, compatible) are judged by that address.
 export function isPublicAddress(address: string) {
   const bare = address.replace(/^\[|\]$/g, "");
   if (isIP(bare) === 4) return !blocked.check(bare, "ipv4");
@@ -54,40 +57,61 @@ export function isPublicAddress(address: string) {
       `${dottedTail[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`,
     );
   }
-  if (isIP(bare) !== 6 || blocked.check(bare, "ipv6")) return false;
+  if (isIP(bare) !== 6) return false;
   const g = groups(bare);
   const zero = (from: number, to: number) => g.slice(from, to).every((value) => value === 0);
   if (zero(0, 6)) return false;
   if (zero(0, 4) && g[4] === 0xffff && (g[5] === 0xffff || g[5] === 0))
     return isPublicAddress(dotted(g[6], g[7]));
   if (g[0] === 0x64 && g[1] === 0xff9b && zero(2, 6)) return isPublicAddress(dotted(g[6], g[7]));
-  if (g[0] === 0x2002) return isPublicAddress(dotted(g[1], g[2]));
-  return true;
+  return globalUnicast.check(bare, "ipv6") && !blocked.check(bare, "ipv6");
 }
 
-const reply = (error: string, status: number) =>
-  Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+const isolation = {
+  "Cache-Control": "no-store",
+  "Content-Security-Policy": "default-src 'none'; sandbox",
+  "X-Content-Type-Options": "nosniff",
+};
 
+const reply = (error: string, status: number) =>
+  Response.json({ error }, { status, headers: isolation });
+
+// The target is /api/agent-proxy/<base64url(base URL)><rest>. The base is opaque to Next.js, so
+// trailing slashes survive; clients append their own path (rest) to it.
 function parseTarget(request: Request) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith(PREFIX)) return null;
-  const [scheme, host, ...rest] = url.pathname.slice(PREFIX.length).split("/");
-  if (!host || (scheme !== "http" && scheme !== "https")) return null;
+  const path = url.pathname.slice(PREFIX.length);
+  const cut = path.indexOf("/");
+  const encoded = cut < 0 ? path : path.slice(0, cut);
+  const rest = cut < 0 ? "" : path.slice(cut);
+  const base = Buffer.from(encoded, "base64url").toString("utf8");
+  if (!encoded || Buffer.from(base).toString("base64url") !== encoded) return null;
   try {
-    const target = new URL(`${scheme}://${host}/${rest.join("/")}${url.search}`);
-    return target.username || target.password || target.hash || target.host !== host.toLowerCase()
-      ? null
-      : target;
+    const parsed = new URL(base);
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password)
+      return null;
+    if (parsed.hash || parsed.search) return null;
+    return new URL((rest ? base.replace(/\/$/, "") + rest : base) + url.search);
   } catch {
     return null;
   }
 }
 
+const PROTOCOL_TYPE = /^(application\/json|application\/[\w.+-]+\+json|text\/event-stream)$/;
+const NAVIGATION = ["document", "iframe", "frame", "embed", "object"];
+
 // The connection is made to the address that passed the check, which prevents DNS rebinding.
+type Resolver = (
+  host: string,
+  options: { all: true },
+  done: (error: Error | null, addresses: LookupAddress[]) => void,
+) => void;
+
 export const guardedLookup =
-  (allow: (address: string) => boolean): LookupFunction =>
+  (allow: (address: string) => boolean, resolve: Resolver = lookup): LookupFunction =>
   (host, options, done) =>
-    lookup(host, { all: true }, (error, addresses) => {
+    resolve(host, { all: true }, (error, addresses) => {
       if (error) return done(error, "", 4);
       if (!addresses.length || !addresses.every((entry) => allow(entry.address)))
         return done(new Error("Blocked address"), "", 4);
@@ -117,10 +141,15 @@ async function readBody(request: Request) {
 export function createAgentProxyHandler(allow: (address: string) => boolean = isPublicAddress) {
   return async function proxy(request: Request): Promise<Response> {
     if (!isTrustedLocalRequest(request, false)) return reply("Untrusted agent request", 403);
+    const dest = request.headers.get("sec-fetch-dest") ?? "";
+    if (NAVIGATION.includes(dest) || request.headers.get("sec-fetch-mode") === "navigate")
+      return reply("Navigation to agent responses is not allowed", 403);
     if (!["GET", "POST", "DELETE"].includes(request.method))
       return reply("Method not allowed", 405);
     const target = parseTarget(request);
     if (!target) return reply("Invalid agent target", 400);
+    if (request.headers.has("authorization") && target.protocol !== "https:")
+      return reply("Credentials require an https agent endpoint", 400);
     if (isIP(target.hostname.replace(/^\[|\]$/g, "")) && !allow(target.hostname))
       return reply("Agent target is not allowed", 403);
     const declared = Number(request.headers.get("content-length") ?? 0);
@@ -150,13 +179,14 @@ export function createAgentProxyHandler(allow: (address: string) => boolean = is
             response.resume();
             return resolve(reply("Agent redirects are not followed", 502));
           }
-          const out = new Headers({
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "no-store",
-          });
+          const out = new Headers(isolation);
           const type = (response.headers as IncomingHttpHeaders)["content-type"];
-          if (type) out.set("content-type", type);
           const noBody = status === 204 || status === 205 || status === 304;
+          if (!noBody && !PROTOCOL_TYPE.test(type?.split(";")[0]?.trim().toLowerCase() ?? "")) {
+            response.destroy();
+            return resolve(reply("Unsupported agent response type", 502));
+          }
+          if (type) out.set("content-type", type);
           resolve(
             new Response(noBody ? null : (Readable.toWeb(response) as ReadableStream), {
               status,
