@@ -236,7 +236,9 @@ export function createAgentProxyHandler(
           bounded.once("error", release);
           bounded.once("close", release);
           pipeline(response, bounded, release);
-          resolve(new Response(Readable.toWeb(bounded) as ReadableStream, { status, headers: out }));
+          resolve(
+            new Response(Readable.toWeb(bounded) as ReadableStream, { status, headers: out }),
+          );
         },
       );
       upstream.on("timeout", () => upstream.destroy(new Error("timeout")));
