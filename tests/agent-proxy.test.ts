@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer as createTlsServer } from "node:https";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
@@ -189,6 +194,57 @@ describe("agent proxy", () => {
       await fetchPath(`${enc(base)}/.well-known/agent-card.json`),
       "/.well-known/agent-card.json",
     );
+  });
+
+  it("rejects bases with a bare ? or # and noncanonical encodings", async () => {
+    seen = null;
+    const base = `http://127.0.0.1:${port}`;
+    for (const bad of [`${base}/a?`, `${base}/a#`, `${base}?`, `${base}#`]) {
+      const encoded = Buffer.from(bad).toString("base64url");
+      assert.equal((await call(open, `!${encoded}/message:send`)).status, 400, bad);
+    }
+    const padded = `${Buffer.from(base).toString("base64")}/x`;
+    assert.equal((await call(open, `!${padded}`)).status, 400);
+    assert.equal(seen, null);
+  });
+
+  it("forwards the exact Authorization header over verified https and drops cookies", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agent-proxy-tls-"));
+    try {
+      execFileSync(
+        "openssl",
+        ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost"]
+          .concat(["-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"])
+          .concat(["-keyout", join(dir, "k.pem"), "-out", join(dir, "c.pem")]),
+        { stdio: "ignore" },
+      );
+      const cert = readFileSync(join(dir, "c.pem"), "utf8");
+      const got: { headers: IncomingHttpHeaders | null } = { headers: null };
+      const tls = createTlsServer({ key: readFileSync(join(dir, "k.pem")), cert }, (req, res) => {
+        got.headers = req.headers;
+        res.writeHead(200, { "content-type": "application/json" }).end("{}");
+      });
+      await new Promise<void>((resolve) => tls.listen(0, "127.0.0.1", resolve));
+      const tlsPort = (tls.address() as AddressInfo).port;
+      const trusting = createAgentProxyHandler(() => true, cert);
+      const headers = {
+        authorization: "Bearer tok-123",
+        cookie: "session=secret",
+        "a2a-version": "1.0",
+      };
+      const ok = await call(trusting, `https/localhost:${tlsPort}/x`, {}, headers);
+      assert.equal(ok.status, 200);
+      assert.equal(got.headers?.authorization, "Bearer tok-123");
+      assert.equal(got.headers?.["a2a-version"], "1.0");
+      assert.equal(got.headers?.cookie, undefined);
+      got.headers = null;
+      const untrusted = await call(open, `https/localhost:${tlsPort}/x`, {}, headers);
+      assert.equal(untrusted.status, 502);
+      assert.equal(got.headers, null);
+      tls.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("rejects credentials sent to plain http targets", async () => {

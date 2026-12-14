@@ -91,8 +91,11 @@ function parseTarget(request: Request) {
     const parsed = new URL(base);
     if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password)
       return null;
-    if (parsed.hash || parsed.search) return null;
-    return new URL((rest ? base.replace(/\/$/, "") + rest : base) + url.search);
+    if (parsed.hash || parsed.search || /[?#]/.test(base)) return null;
+    const target = new URL(parsed.origin);
+    target.pathname = rest ? parsed.pathname.replace(/\/$/, "") + rest : parsed.pathname;
+    target.search = url.search;
+    return target;
   } catch {
     return null;
   }
@@ -138,7 +141,11 @@ async function readBody(request: Request) {
   return Buffer.concat(chunks);
 }
 
-export function createAgentProxyHandler(allow: (address: string) => boolean = isPublicAddress) {
+// `ca` only exists so tests can trust a local fixture; production keeps default verification.
+export function createAgentProxyHandler(
+  allow: (address: string) => boolean = isPublicAddress,
+  ca?: string,
+) {
   return async function proxy(request: Request): Promise<Response> {
     if (!isTrustedLocalRequest(request, false)) return reply("Untrusted agent request", 403);
     const dest = request.headers.get("sec-fetch-dest") ?? "";
@@ -172,6 +179,7 @@ export function createAgentProxyHandler(allow: (address: string) => boolean = is
           signal: request.signal,
           timeout: 60_000,
           lookup: guardedLookup(allow),
+          ...(ca ? { ca } : {}),
         },
         (response) => {
           const status = response.statusCode ?? 502;

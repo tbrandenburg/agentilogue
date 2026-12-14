@@ -56,6 +56,11 @@ describe("external agent connection", () => {
     assert.equal(bearerAllowed("https://heym.run"), true);
     assert.equal(bearerAllowed("http://127.0.0.1:9"), true);
     assert.equal(bearerAllowed("http://example.com"), false);
+    assert.equal(bearerAllowed("HTTPS://heym.run"), true);
+    assert.equal(bearerAllowed("hTTp://example.com"), false);
+    assert.equal(bearerAllowed("not a url"), false);
+    assert.equal(isAgentEndpoint("https://example.com/a?"), false);
+    assert.equal(isAgentEndpoint("https://example.com/a#"), false);
   });
   it("only persists metadata and rejects malformed storage", () => {
     const parsed = parseAgentConnection({ ...profile, token: "secret" });

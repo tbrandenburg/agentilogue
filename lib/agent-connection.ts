@@ -17,7 +17,8 @@ export function isAgentEndpoint(value: string) {
       !url.username &&
       !url.password &&
       !url.hash &&
-      !url.search
+      !url.search &&
+      !/[?#]/.test(value)
     );
   } catch {
     return false;
@@ -82,5 +83,10 @@ export function agentUrl(value: string, appOrigin?: string) {
 }
 
 // A bearer token may only travel to https agents or to loopback ones.
-export const bearerAllowed = (value: string) =>
-  isLocalAgentOrigin(value) || value.startsWith("https://");
+export function bearerAllowed(value: string) {
+  try {
+    return isLocalAgentOrigin(value) || new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
