@@ -13,7 +13,7 @@ export function isAgentEndpoint(value: string) {
   try {
     const url = new URL(value);
     return (
-      ["http:", "https:"].includes(url.protocol) &&
+      (url.protocol === "https:" || isLocalAgentOrigin(value)) &&
       !url.username &&
       !url.password &&
       !url.hash &&

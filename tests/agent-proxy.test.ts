@@ -55,6 +55,24 @@ describe("agent proxy", () => {
         setTimeout(() => response.end("data: two\n\n"), 20);
         return;
       }
+      if (request.url === "/large") {
+        response.writeHead(200, { "content-type": "application/json", "content-length": 2048 });
+        response.end("x".repeat(2048));
+        return;
+      }
+      if (request.url === "/chunked") {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write("x".repeat(600));
+        setTimeout(() => response.end("x".repeat(600)), 20);
+        return;
+      }
+      if (request.url === "/endless") {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write("data: first\n\n");
+        const timer = setInterval(() => response.write("data: next\n\n"), 20);
+        response.once("close", () => clearInterval(timer));
+        return;
+      }
       if (request.url === "/html") {
         response.writeHead(200, { "content-type": "text/html" }).end("<script>1</script>");
         return;
@@ -173,17 +191,19 @@ describe("agent proxy", () => {
       { "sec-fetch-dest": "empty", "sec-fetch-mode": "cors" },
     );
     assert.equal(fetched.status, 201);
+    await fetched.text();
   });
 
   it("keeps trailing slashes and appended client paths intact", async () => {
     const enc = (value: string) => Buffer.from(value).toString("base64url");
     const base = `http://127.0.0.1:${port}`;
     const fetchPath = async (path: string) => {
-      await open(
+      const response = await open(
         new Request(`${APP}/api/agent-proxy/${path}`, {
           headers: { host: "localhost:3000", origin: APP },
         }),
       );
+      await response.text();
       return seen?.url;
     };
     assert.equal(await fetchPath(enc(base)), "/");
@@ -234,6 +254,7 @@ describe("agent proxy", () => {
       };
       const ok = await call(trusting, `https/localhost:${tlsPort}/x`, {}, headers);
       assert.equal(ok.status, 200);
+      await ok.text();
       assert.equal(got.headers?.authorization, "Bearer tok-123");
       assert.equal(got.headers?.["a2a-version"], "1.0");
       assert.equal(got.headers?.cookie, undefined);
@@ -258,6 +279,35 @@ describe("agent proxy", () => {
     assert.equal(response.status, 400);
     assert.equal((await response.json()).error, "Credentials require an https agent endpoint");
     assert.equal(seen, null);
+  });
+
+  it("rejects remote plain HTTP even without credentials", async () => {
+    assert.equal((await call(strict, "http/example.com/x")).status, 400);
+  });
+
+  it("bounds declared and chunked response bodies", async () => {
+    const limited = createAgentProxyHandler(() => true, undefined, {
+      responseBytes: 1024, deadlineMs: 2000, concurrent: 2,
+    });
+    const large = await call(limited, `http/127.0.0.1:${port}/large`);
+    assert.equal(large.status, 502);
+    const chunked = await call(limited, `http/127.0.0.1:${port}/chunked`);
+    assert.equal(chunked.status, 200);
+    await assert.rejects(chunked.text());
+  });
+
+  it("bounds total duration and releases the concurrency slot after termination", async () => {
+    const limited = createAgentProxyHandler(() => true, undefined, {
+      responseBytes: 1024 * 1024, deadlineMs: 300, concurrent: 1,
+    });
+    const stream = await call(limited, `http/127.0.0.1:${port}/endless`);
+    assert.equal(stream.status, 200);
+    const reading = stream.text();
+    assert.equal((await call(limited, `http/127.0.0.1:${port}/x`)).status, 429);
+    await assert.rejects(reading);
+    const next = await call(limited, `http/127.0.0.1:${port}/x`);
+    assert.equal(next.status, 201);
+    await next.text();
   });
 
   it("allows only global unicast IPv6 outside special-purpose ranges", () => {

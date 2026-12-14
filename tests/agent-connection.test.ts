@@ -23,6 +23,7 @@ describe("external agent connection", () => {
   it("accepts http(s) endpoints without URL credentials or query", () => {
     for (const url of [
       "ftp://example.com/agent",
+      "http://example.com/agent",
       "https://user:pw@example.com/agent",
       "http://127.0.0.1@example.com/agent",
       "http://user:pass@localhost/agent",
@@ -47,7 +48,7 @@ describe("external agent connection", () => {
       "https://heym.run",
       "https://heym.run/",
       "https://heym.run/a2a/",
-      "http://example.com:81/x",
+      "https://example.com:81/x",
     ])
       assert.equal(agentUrl(value, app), `${app}/api/agent-proxy/${enc(value)}`);
     assert.equal(/[/=+]/.test(agentUrl("https://h/ä?", app).slice(app.length + 17)), false);

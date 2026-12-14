@@ -20,6 +20,14 @@ jobs:
       - run: node scripts/check-runtimes.cjs
       - run: bun install --frozen-lockfile
       - run: make format
+      - name: Show exact formatter diff
+        if: failure()
+        run: |
+          bun run format:fix
+          git diff
+      - name: Show thread formatted digest
+        if: always()
+        run: bun -e 'import { readFile } from "node:fs/promises"; import { formattedDigest } from "./scripts/assistant-ui-drift.ts"; const path = "components/assistant-ui/elements/thread.aui.tsx"; console.log(await formattedDigest(await readFile(path, "utf8"), path));'
 
   lint:
     name: Lint
@@ -99,6 +107,35 @@ jobs:
       - run: node scripts/check-runtimes.cjs
       - run: bun install --frozen-lockfile
       - run: make build
+
+  security-e2e:
+    name: External agent security E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: node scripts/check-runtimes.cjs
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: make build
+      - run: node tests/e2e/a2a-heym.mjs --security
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: security-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-artifacts/security/
+          if-no-files-found: warn
+          retention-days: 14
 
   assistant-ui-drift:
     name: assistant-ui copied-source drift

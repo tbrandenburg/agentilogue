@@ -1,12 +1,15 @@
-import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
-import { request as httpsRequest } from "node:https";
+import { Client } from "undici";
 import { lookup, type LookupAddress } from "node:dns";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { Readable } from "node:stream";
 import { isTrustedLocalRequest } from "./agent/http-handlers";
+import { isLocalAgentOrigin } from "./agent-connection";
 
 const PREFIX = "/api/agent-proxy/";
 const MAX_BODY = 1024 * 1024;
+const MAX_RESPONSE = 16 * 1024 * 1024;
+const MAX_ACTIVE = 8;
+const DEADLINE = 15 * 60_000;
 const FORWARDED = ["authorization", "content-type", "accept", "a2a-version", "a2a-extensions"];
 
 const blocked = new BlockList();
@@ -145,7 +148,9 @@ async function readBody(request: Request) {
 export function createAgentProxyHandler(
   allow: (address: string) => boolean = isPublicAddress,
   ca?: string,
+  limits = { responseBytes: MAX_RESPONSE, deadlineMs: DEADLINE, concurrent: MAX_ACTIVE },
 ) {
+  let active = 0;
   return async function proxy(request: Request): Promise<Response> {
     if (!isTrustedLocalRequest(request, false)) return reply("Untrusted agent request", 403);
     const dest = request.headers.get("sec-fetch-dest") ?? "";
@@ -157,6 +162,8 @@ export function createAgentProxyHandler(
     if (!target) return reply("Invalid agent target", 400);
     if (request.headers.has("authorization") && target.protocol !== "https:")
       return reply("Credentials require an https agent endpoint", 400);
+    if (target.protocol !== "https:" && !isLocalAgentOrigin(target.href))
+      return reply("Remote agents require https", 400);
     if (isIP(target.hostname.replace(/^\[|\]$/g, "")) && !allow(target.hostname))
       return reply("Agent target is not allowed", 403);
     const declared = Number(request.headers.get("content-length") ?? 0);
@@ -168,44 +175,62 @@ export function createAgentProxyHandler(
       const value = request.headers.get(name);
       if (value) headers[name] = value;
     }
-    if (body?.length) headers["content-length"] = String(body.length);
-    const send = target.protocol === "https:" ? httpsRequest : httpRequest;
-    return new Promise<Response>((resolve) => {
-      const upstream = send(
-        target,
-        {
-          method: request.method,
-          headers,
-          signal: request.signal,
-          timeout: 60_000,
-          lookup: guardedLookup(allow),
-          ...(ca ? { ca } : {}),
-        },
-        (response) => {
-          const status = response.statusCode ?? 502;
-          if (status >= 300 && status < 400) {
-            response.resume();
-            return resolve(reply("Agent redirects are not followed", 502));
-          }
-          const out = new Headers(isolation);
-          const type = (response.headers as IncomingHttpHeaders)["content-type"];
-          const noBody = status === 204 || status === 205 || status === 304;
-          if (!noBody && !PROTOCOL_TYPE.test(type?.split(";")[0]?.trim().toLowerCase() ?? "")) {
-            response.destroy();
-            return resolve(reply("Unsupported agent response type", 502));
-          }
-          if (type) out.set("content-type", type);
-          resolve(
-            new Response(noBody ? null : (Readable.toWeb(response) as ReadableStream), {
-              status,
-              headers: out,
-            }),
-          );
-        },
-      );
-      upstream.on("timeout", () => upstream.destroy(new Error("timeout")));
-      upstream.on("error", () => resolve(reply("Agent request failed", 502)));
-      upstream.end(body);
+    if (active >= limits.concurrent) return reply("Too many active agent requests", 429);
+    active++;
+    const client = new Client(target.origin, {
+      connect: { lookup: guardedLookup(allow), ...(ca ? { ca } : {}) },
+      connectTimeout: 10_000,
+      headersTimeout: 60_000,
+      bodyTimeout: 60_000,
+      maxResponseSize: limits.responseBytes,
+      pipelining: 0,
     });
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      active--;
+      void client.destroy().catch(() => {});
+    };
+    try {
+      const response = await client.request({
+        path: target.pathname + target.search,
+        method: request.method,
+        headers,
+        body,
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(limits.deadlineMs)]),
+        idempotent: false,
+      });
+      const status = response.statusCode;
+      const upstream = response.body;
+      // The response can fail after headers have been sent. Terminate the body, do not
+      // present a partial JSON/SSE response as successful or retry an agent execution.
+      upstream.on("error", () => {});
+      upstream.once("close", release);
+      if (status >= 300 && status < 400) {
+        release();
+        return reply("Agent redirects are not followed", 502);
+      }
+      const type = response.headers["content-type"];
+      const noBody = status === 204 || status === 205 || status === 304;
+      if (!noBody && (typeof type !== "string" || !PROTOCOL_TYPE.test(type.split(";")[0]?.trim().toLowerCase() ?? ""))) {
+        release();
+        return reply("Unsupported agent response type", 502);
+      }
+      if (Number(response.headers["content-length"] ?? 0) > limits.responseBytes) {
+        release();
+        return reply("Agent response too large", 502);
+      }
+      const out = new Headers(isolation);
+      if (typeof type === "string") out.set("content-type", type);
+      if (noBody) {
+        release();
+        return new Response(null, { status, headers: out });
+      }
+      return new Response(Readable.toWeb(upstream) as ReadableStream, { status, headers: out });
+    } catch {
+      release();
+      return reply("Agent request failed", 502);
+    }
   };
 }

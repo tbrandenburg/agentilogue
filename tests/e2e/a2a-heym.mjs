@@ -5,20 +5,22 @@ import { once } from "node:events";
 import { createWriteStream } from "node:fs";
 import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
 
-const remote = "https://heym.run";
-const cardUrl = remote + "/.well-known/agent-card.json";
-const output = resolve("e2e-artifacts/heym");
+const security = process.argv.includes("--security");
+let remote = "https://heym.run";
+const output = resolve(security ? "e2e-artifacts/security" : "e2e-artifacts/heym");
 const prefix = "/api/agent-proxy/";
 const delay = (ms) => new Promise((done) => setTimeout(done, ms));
 const timeout = 90_000;
 const prompts = ["Heym", "agent", "zz-agentilogue-e2e-no-matching-result-zz"];
 const summary = { status: "failed", turns: [], contextChecks: 0, pageErrors: 0, screenshots: [] };
-let browser, page, child, scratch, log;
+let browser, page, child, scratch, log, fixture;
+const probeRequests = [];
 
 await mkdir(output, { recursive: true });
 
@@ -48,6 +50,39 @@ function target(url) {
 
 try {
   await access(".next/BUILD_ID");
+  if (security) {
+    fixture = createHttpServer(async (req, res) => {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Access-Control-Allow-Headers", "content-type, a2a-version, a2a-extensions");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      if (req.method === "OPTIONS") return res.writeHead(204).end();
+      res.setHeader("Content-Type", "application/json");
+      if (req.url === "/.well-known/agent-card.json") {
+        return res.end(JSON.stringify({
+          name: "Security fixture", version: "1", description: "Local regression fixture",
+          capabilities: { streaming: false },
+          defaultInputModes: ["text/plain"], defaultOutputModes: ["text/plain"],
+          skills: [], supportedInterfaces: [{ url: remote + "/rpc", protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
+        }));
+      }
+      if (req.url === "/probe") return res.writeHead(200).end("{}");
+      let data = "";
+      for await (const chunk of req) data += String(chunk);
+      const rpc = JSON.parse(data);
+      res.end(JSON.stringify({
+        jsonrpc: "2.0", id: rpc.id,
+        result: { message: { messageId: "fixture-reply", role: "ROLE_AGENT", parts: [
+          { text: "Security fixture response\n\n![tracking image](" + remote + "/probe)\n\n![relative image](/security-e2e-probe)\n\n[External link](https://example.com)" },
+          { url: remote + "/probe", mediaType: "image/png" },
+          { url: remote + "/probe", mediaType: "audio/mpeg", filename: "audio" },
+        ] } },
+      }));
+    });
+    fixture.listen(0, "127.0.0.1");
+    await once(fixture, "listening");
+    remote = "http://127.0.0.1:" + fixture.address().port;
+  }
+  const cardUrl = remote + "/.well-known/agent-card.json";
   // A direct, read-only preflight distinguishes an unavailable third-party service
   // from a proxy regression. Never silently report a skipped live check as passed.
   let preflight;
@@ -118,6 +153,7 @@ try {
   page.on("request", (request) => {
     const url = new URL(request.url());
     if (url.origin === remote) directRequests++;
+    if (url.pathname === "/probe" || url.pathname === "/security-e2e-probe") probeRequests.push(url.pathname);
     if (url.origin === app && url.pathname.startsWith(prefix) && request.method() === "POST") {
       sends.push(request);
     }
@@ -159,13 +195,13 @@ try {
   assert.ok(bounds.x >= 8 && bounds.x + bounds.width <= viewport.width - 8);
   await screenshot("00e-runtime-selection");
   const discovery = page.waitForResponse(
-    (response) => response.url().startsWith(app + prefix) && response.request().method() === "GET",
+    (response) => (security ? response.url() === cardUrl : response.url().startsWith(app + prefix)) && response.request().method() === "GET",
     { timeout: 15_000 },
   );
   await heym.click();
   const discovered = await discovery;
   assert.equal(discovered.status(), 200);
-  assert.equal(target(discovered.url()).href, cardUrl);
+  assert.equal(security ? discovered.url() : target(discovered.url()).href, cardUrl);
   assert.equal((await discovered.json()).name, card.name);
   await expect(page.getByText("A2A ready", { exact: true })).toBeVisible();
   await screenshot("01-ready");
@@ -174,6 +210,23 @@ try {
   const send = page.getByRole("button", { name: "Send message", exact: true });
   const users = page.locator('[data-slot="aui_user-message-root"]');
   const assistants = page.locator('[data-slot="aui_assistant-message-root"]');
+  if (security) {
+    await composer.fill("Check remote content");
+    await send.click();
+    await expect(assistants.first()).toContainText("Security fixture response");
+    await expect(assistants.first().getByText("Blocked media URL")).toBeVisible();
+    await expect(assistants.first().getByRole("link", { name: /Open image/ })).toHaveCount(2);
+    await expect(assistants.first().getByRole("link", { name: /Open audio/ })).toBeVisible();
+    const link = assistants.first().getByRole("link", { name: /External link/ });
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(send).toBeVisible({ timeout });
+    assert.deepEqual(probeRequests, [], "External media must not generate browser requests");
+    assert.equal(summary.pageErrors, 0);
+    await screenshot("02-security");
+    summary.status = "passed";
+    console.log("SECURITY_E2E_OK no automatic media requests");
+  } else {
   const ids = new Set();
   let contextId;
   for (const [index, prompt] of prompts.entries()) {
@@ -234,6 +287,7 @@ try {
   await expect(page.locator(".aui-message-error-root")).toHaveCount(0);
   summary.status = "passed";
   console.log("E2E_OK three live Heym turns; context checks: " + summary.contextChecks);
+  }
 } catch (error) {
   if (page) await screenshot("failure").catch(() => {});
   throw error;
@@ -244,6 +298,8 @@ try {
     try {
       await stop();
     } finally {
+      fixture?.closeAllConnections();
+      fixture?.close();
       log?.end();
       if (scratch) await rm(scratch, { recursive: true, force: true });
       await writeFile(join(output, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
