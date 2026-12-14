@@ -185,7 +185,10 @@ try {
     const message = rpc.params.message;
     assert.ok(message.messageId && !ids.has(message.messageId), "Unique message identity");
     ids.add(message.messageId);
-    assert.ok(message.parts.some((part) => part.text === prompt), "Expected turn sent");
+    assert.ok(
+      message.parts.some((part) => part.text === prompt),
+      "Expected turn sent",
+    );
     if (contextId) {
       assert.equal(message.contextId, contextId, "A2A context carried into the next turn");
       summary.contextChecks++;
