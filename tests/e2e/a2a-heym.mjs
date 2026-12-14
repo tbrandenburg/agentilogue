@@ -132,22 +132,29 @@ try {
   await expect(agents).toBeVisible();
   await screenshot("00a-startup");
   await agents.click();
-  const dialog = page.getByRole("dialog", { name: "External agents" });
-  await expect(dialog).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAccessibleName("External agents");
+  await expect(dialog.getByText("No external agents yet")).toBeVisible();
   await screenshot("00b-agents-dialog");
   await dialog.getByRole("button", { name: "Add agent" }).click();
+  await expect(dialog).toHaveAccessibleName("Add agent");
   await dialog.getByLabel("Protocol").selectOption("a2a");
   await dialog.getByLabel("Name", { exact: true }).fill("Heym E2E");
   await dialog.getByLabel("Server or Agent Card URL").fill(cardUrl);
+  await expect(dialog.getByLabel("Authentication")).toHaveValue("none");
   await screenshot("00c-agent-configuration");
   await dialog.getByRole("button", { name: "Save agent" }).click();
-  await expect(dialog.getByText("Heym E2E · A2A")).toBeVisible();
+  await expect(dialog).toHaveAccessibleName("External agents");
+  await expect(dialog.getByText("Heym E2E", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(cardUrl, { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Edit Heym E2E" })).toBeEnabled();
   await screenshot("00d-agent-saved");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.getByRole("combobox", { name: "Run with", exact: true }).click();
   const heym = page.getByRole("option", { name: "Heym E2E · A2A", exact: true });
   await expect(heym).toBeVisible();
+  await expect(page.getByRole("group", { name: "External agents" })).toBeVisible();
   await screenshot("00e-runtime-selection");
   const discovery = page.waitForResponse(
     (response) => response.url().startsWith(app + prefix) && response.request().method() === "GET",

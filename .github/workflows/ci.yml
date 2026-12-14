@@ -20,6 +20,11 @@ jobs:
       - run: node scripts/check-runtimes.cjs
       - run: bun install --frozen-lockfile
       - run: make format
+      - name: Show exact formatter diff
+        if: failure()
+        run: |
+          bun run format:fix components/agent-connections.tsx components/assistant-ui/elements/session-controls.tsx tests/e2e/a2a-heym.mjs
+          git diff -- components/agent-connections.tsx components/assistant-ui/elements/session-controls.tsx tests/e2e/a2a-heym.mjs
 
   lint:
     name: Lint

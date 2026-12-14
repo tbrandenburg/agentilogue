@@ -182,6 +182,22 @@ export function SessionControls({
         }}
       >
         <Option value="none">None</Option>
+        {external && external.connections.length > 0 && (
+          <Select.Group className="my-1 border-y py-1">
+            <Select.GroupLabel className="px-2.5 py-1 text-xs font-medium text-muted-foreground">
+              External agents
+            </Select.GroupLabel>
+            {external.connections.map((connection) => (
+              <Option
+                key={connection.id}
+                value={`external:${connection.id}`}
+                disabled={!external.available}
+              >
+                {connection.name} · {protocolLabel(connection.protocol)}
+              </Option>
+            ))}
+          </Select.Group>
+        )}
         {runTargets.map((runTarget) => (
           <Option
             key={runTarget.id}
@@ -199,15 +215,6 @@ export function SessionControls({
             }
           >
             {runTarget.label}
-          </Option>
-        ))}
-        {external?.connections.map((connection) => (
-          <Option
-            key={connection.id}
-            value={`external:${connection.id}`}
-            disabled={!external.available}
-          >
-            {connection.name} · {protocolLabel(connection.protocol)}
           </Option>
         ))}
       </Picker>
