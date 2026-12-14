@@ -132,9 +132,7 @@ export function AgentConnectionsDialog() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="max-w-full truncate font-medium">
-                            {connection.name}
-                          </span>
+                          <span className="max-w-full truncate font-medium">{connection.name}</span>
                           <span className="rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground">
                             {protocolLabel(connection.protocol)}
                           </span>
@@ -145,9 +143,7 @@ export function AgentConnectionsDialog() {
                         >
                           {connection.url}
                         </p>
-                        {bound && (
-                          <p className="mt-1 text-xs text-muted-foreground">In use</p>
-                        )}
+                        {bound && <p className="mt-1 text-xs text-muted-foreground">In use</p>}
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
                         <Button
@@ -156,7 +152,9 @@ export function AgentConnectionsDialog() {
                           variant="ghost"
                           className="text-muted-foreground"
                           aria-label={`Edit ${connection.name}`}
-                          title={bound ? "Close conversations using this agent first" : "Edit agent"}
+                          title={
+                            bound ? "Close conversations using this agent first" : "Edit agent"
+                          }
                           disabled={bound}
                           onClick={() => {
                             setDraft(connection);
@@ -171,7 +169,9 @@ export function AgentConnectionsDialog() {
                           variant="ghost"
                           className="text-muted-foreground hover:text-destructive"
                           aria-label={`Remove ${connection.name}`}
-                          title={bound ? "Close conversations using this agent first" : "Remove agent"}
+                          title={
+                            bound ? "Close conversations using this agent first" : "Remove agent"
+                          }
                           disabled={bound}
                           onClick={() => external.remove(connection.id)}
                         >
@@ -259,14 +259,19 @@ export function AgentConnectionsDialog() {
                       ...draft,
                       protocol,
                       url:
-                        protocol === "a2a" ? "http://127.0.0.1:9999" : "http://127.0.0.1:8000/agent",
+                        protocol === "a2a"
+                          ? "http://127.0.0.1:9999"
+                          : "http://127.0.0.1:8000/agent",
                     });
                   }}
                 >
                   <option value="ag-ui">AG-UI</option>
                   <option value="a2a">A2A</option>
                 </select>
-                <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <ChevronDownIcon
+                  className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
               </div>
             </label>
             <label className={fieldClass}>
@@ -295,7 +300,10 @@ export function AgentConnectionsDialog() {
                   <option value="none">None</option>
                   <option value="bearer">Bearer token</option>
                 </select>
-                <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <ChevronDownIcon
+                  className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
               </div>
             </label>
             {draft.authType === "bearer" && (
