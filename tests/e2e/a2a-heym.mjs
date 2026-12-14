@@ -172,7 +172,8 @@ try {
     await composer.fill(prompt);
     await expect(send).toBeEnabled();
     const responsePromise = page.waitForResponse(
-      (response) => response.url().startsWith(app + prefix) && response.request().method() === "POST",
+      (response) =>
+        response.url().startsWith(app + prefix) && response.request().method() === "POST",
       { timeout },
     );
     await send.click();
