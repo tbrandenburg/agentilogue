@@ -4,6 +4,8 @@ import {
   agentFetchOptions,
   agentHeaders,
   isAgentEndpoint,
+  agentUrl,
+  bearerAllowed,
   parseAgentConnection,
   parseAgentConnections,
   serializeAgentConnections,
@@ -18,9 +20,11 @@ describe("external agent connection", () => {
     url: "http://127.0.0.1:8000/agent",
     authType: "bearer",
   } as const;
-  it("only accepts loopback HTTP without URL credentials or query", () => {
+  it("accepts http(s) endpoints without URL credentials or query", () => {
     for (const url of [
-      "https://example.com/agent",
+      "ftp://example.com/agent",
+      "http://example.com/agent",
+      "https://user:pw@example.com/agent",
       "http://127.0.0.1@example.com/agent",
       "http://user:pass@localhost/agent",
       "http://localhost/agent?key=secret",
@@ -32,8 +36,32 @@ describe("external agent connection", () => {
       "http://localhost:8000/agent",
       "http://127.0.0.1:8000/agent",
       "http://[::1]:8000/agent",
+      "https://example.com/agent",
     ])
       assert.equal(isAgentEndpoint(url), true);
+  });
+  it("routes remote agents through the same-origin proxy and loopback directly", () => {
+    const app = "http://localhost:3000";
+    assert.equal(agentUrl("http://127.0.0.1:8000/agent", app), "http://127.0.0.1:8000/agent");
+    const enc = (value: string) => Buffer.from(value).toString("base64url");
+    for (const value of [
+      "https://heym.run",
+      "https://heym.run/",
+      "https://heym.run/a2a/",
+      "https://example.com:81/x",
+    ])
+      assert.equal(agentUrl(value, app), `${app}/api/agent-proxy/${enc(value)}`);
+    assert.equal(/[/=+]/.test(agentUrl("https://h/ä?", app).slice(app.length + 17)), false);
+  });
+  it("allows bearer tokens only over https or loopback", () => {
+    assert.equal(bearerAllowed("https://heym.run"), true);
+    assert.equal(bearerAllowed("http://127.0.0.1:9"), true);
+    assert.equal(bearerAllowed("http://example.com"), false);
+    assert.equal(bearerAllowed("HTTPS://heym.run"), true);
+    assert.equal(bearerAllowed("hTTp://example.com"), false);
+    assert.equal(bearerAllowed("not a url"), false);
+    assert.equal(isAgentEndpoint("https://example.com/a?"), false);
+    assert.equal(isAgentEndpoint("https://example.com/a#"), false);
   });
   it("only persists metadata and rejects malformed storage", () => {
     const parsed = parseAgentConnection({ ...profile, token: "secret" });
@@ -44,7 +72,7 @@ describe("external agent connection", () => {
     assert.deepEqual(parseAgentConnections("broken"), []);
     assert.deepEqual(
       parseAgentConnections(
-        JSON.stringify([profile, profile, { ...profile, url: "http://evil.example/" }]),
+        JSON.stringify([profile, profile, { ...profile, url: "ftp://evil.example/" }]),
       ),
       [profile],
     );

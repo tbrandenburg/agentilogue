@@ -119,7 +119,7 @@ Follow the [Codex ACP setup and limits](docs/codex-acp.md) to install pinned run
 
 ## External agent connections (experimental)
 
-Start a compatible backend on loopback. Configure model credentials there; no extra app environment variables are needed.
+Start a compatible backend on loopback or use a remote HTTPS one. Configure model credentials there; no extra app environment variables are needed.
 
 1. In a fresh chat, choose **Agents** beside **Run with**.
 2. Select **Add agent**, pick the protocol, enter a name and URL, then choose None or Bearer token authentication and save.
@@ -128,7 +128,7 @@ Start a compatible backend on loopback. Configure model credentials there; no ex
 - **AG-UI:** `http://127.0.0.1:8000/agent` — JSON POST with SSE responses.
 - **A2A:** `http://127.0.0.1:9999` or a full Agent Card URL — A2A 1.0 HTTP+JSON (streaming REST) or JSON-RPC (non-streaming).
 
-Connections go directly from the browser to the backend, without a server proxy. Configure the backend to allow only the actual app origin and authorize requests. Redirects, URL credentials, query strings and ambient cookies are disallowed. Close chats using a profile before editing or removing it.
+Loopback backends are called directly from the browser (allow the app origin via CORS and authorize requests). Remote HTTPS backends are reached through a same-origin proxy in the app that blocks private/loopback/metadata targets, does not follow redirects and forwards only the bearer token and protocol headers; remote hosts see your conversation content. URL credentials, query strings and ambient cookies are disallowed. External-agent media URLs never load automatically; opening a link is an explicit browser action. Remote proxy requests are limited to 1 MiB uploads, 16 MiB responses, 8 simultaneous requests, 60 seconds of idle time and a 15-minute total upstream deadline. Close chats using a profile before editing or removing it.
 
 See the [AG-UI guide](docs/ag-ui.md) and [A2A guide](docs/a2a.md) for supported behaviors and experimental limits.
 

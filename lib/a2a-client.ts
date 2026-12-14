@@ -6,7 +6,7 @@ import {
 } from "@assistant-ui/react-a2a";
 import { a2aCardUrl, type A2AInterface } from "./a2a-connection";
 import { withArtifactText, withResultArtifacts } from "./a2a-artifact-text";
-import { agentFetchOptions, agentHeaders } from "./agent-connection";
+import { agentFetchOptions, agentHeaders, agentUrl } from "./agent-connection";
 
 type Fetcher = (path: string, init: RequestInit) => Promise<unknown>;
 
@@ -22,14 +22,15 @@ export async function fetchA2ACard(
   token: string | undefined,
   signal: AbortSignal,
 ): Promise<A2AAgentCard> {
+  const card = new URL(a2aCardUrl(url));
+  const wellKnown = card.pathname === "/.well-known/agent-card.json";
   const discovery = new A2AClient({
-    baseUrl: new URL(url).origin,
+    baseUrl: agentUrl(wellKnown ? card.origin : card.href),
     headers: agentHeaders(token),
     fetchOptions: agentFetchOptions,
   });
-  const card = new URL(a2aCardUrl(url));
-  if (card.pathname === "/.well-known/agent-card.json") return discovery.getAgentCard(signal);
-  const raw = await fetcher(discovery)(card.pathname, { signal });
+  if (wellKnown) return discovery.getAgentCard(signal);
+  const raw = await fetcher(discovery)("", { signal });
   if (!isRecord(raw) || typeof raw.name !== "string" || !Array.isArray(raw.supportedInterfaces))
     throw new Error("Invalid A2A agent card response");
   return {
@@ -53,7 +54,7 @@ export class A2AInterfaceClient extends A2AClient {
     token: string | undefined,
   ) {
     super({
-      baseUrl: iface.url,
+      baseUrl: agentUrl(iface.url),
       headers: agentHeaders(token),
       fetchOptions: agentFetchOptions,
     });
@@ -88,7 +89,7 @@ export class A2AInterfaceClient extends A2AClient {
     );
     const value = isRecord(result) ? (result.task ?? result.message ?? result) : result;
     if (isTask(value)) return withResultArtifacts(value);
-    if (isMessage(value)) return value;
+    if (isMessage(value)) return withResultArtifacts(value);
     throw new Error("Invalid A2A SendMessage response: expected a task or message.");
   }
 

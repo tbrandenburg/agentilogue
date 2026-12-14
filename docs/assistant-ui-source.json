@@ -107,8 +107,14 @@
       "path": "components/assistant-ui/elements/thread.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
       "upstreamBlob": "053789a41492f8fa6513a5f0b42d90023e834c33",
-      "formattedSha256": "cace11fc6c6d2725615d84c767e832f6b0c5bd7925e8cfb0dc092891779168ca",
-      "approvedPatches": []
+      "formattedSha256": "a44d92a968c6e981946ac80115fcbdd2494b0304052fe1260844c368d0af9436",
+      "approvedPatches": [
+        {
+          "name": "External agent content slots",
+          "reason": "Allow external-agent text and media to use an explicit-navigation policy without changing trusted local or AI SDK rendering.",
+          "introducedBy": "bfa6d9a8bed1909ce6836d50b6097e9a4cfbaf39"
+        }
+      ]
     },
     {
       "path": "components/assistant-ui/elements/tool-fallback.aui.tsx",

@@ -7,6 +7,7 @@ import { SessionControlsProvider } from "@/components/assistant-ui/elements/sess
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import type { AgentConnection } from "@/lib/agent-connection";
 import { AGENT_THREAD_COMPONENTS } from "./opencode-session";
+import { ExternalText, ExternalImage, ExternalFile } from "@/components/external-agent-content";
 import type { SessionRuntimeProps } from "./assistant";
 import { ConnectedAgUi } from "./ag-ui-session";
 import { ConnectedA2A } from "./a2a-session";
@@ -68,6 +69,13 @@ export function ExternalAgentSessionRuntime(props: SessionRuntimeProps) {
   );
 }
 
+const EXTERNAL_THREAD_COMPONENTS = {
+  ...AGENT_THREAD_COMPONENTS,
+  AssistantText: ExternalText,
+  AssistantImage: ExternalImage,
+  AssistantFile: ExternalFile,
+};
+
 export function ExternalAgentThread(
   props: ExternalSessionProps & {
     runtime: AssistantRuntime;
@@ -99,7 +107,7 @@ export function ExternalAgentThread(
           )
         }
       >
-        <Thread components={AGENT_THREAD_COMPONENTS} autoFocus={props.isActive} />
+        <Thread components={EXTERNAL_THREAD_COMPONENTS} autoFocus={props.isActive} />
       </SessionControlsProvider>
     </AssistantRuntimeProvider>
   );

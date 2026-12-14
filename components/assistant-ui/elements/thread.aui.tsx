@@ -117,6 +117,9 @@ const reasoningDuration = (timing: ThreadGroupPart["timing"]) =>
  */
 export type ThreadComponents = {
   AssistantMessage?: ComponentType | undefined;
+  AssistantText?: ComponentType | undefined;
+  AssistantImage?: ImageMessagePartComponent | undefined;
+  AssistantFile?: FileMessagePartComponent | undefined;
   Welcome?: ComponentType | undefined;
   Indicator?: ComponentType | undefined;
   ToolFallback?: ToolCallMessagePartComponent | undefined;
@@ -695,6 +698,9 @@ const ThreadReplyStatus: FC = () => {
 const AssistantMessage: FC = () => {
   const {
     Indicator,
+    AssistantText = MarkdownText,
+    AssistantImage = MessageImage,
+    AssistantFile = MessageFile,
     ToolFallback: ToolFallbackComponent = ToolFallback,
     ToolGroup,
     ReasoningGroup,
@@ -743,7 +749,7 @@ const AssistantMessage: FC = () => {
                 );
               }
               case "text":
-                return <MarkdownText />;
+                return <AssistantText />;
               case "reasoning":
                 return <Reasoning {...part} />;
               case "tool-call":
@@ -753,13 +759,13 @@ const AssistantMessage: FC = () => {
               case "file":
                 return (
                   <div data-slot="aui_assistant-message-file" className="py-1">
-                    <MessageFile {...part} />
+                    <AssistantFile {...part} />
                   </div>
                 );
               case "image":
                 return (
                   <div data-slot="aui_assistant-message-image" className="py-1">
-                    <MessageImage {...part} />
+                    <AssistantImage {...part} />
                   </div>
                 );
               case "indicator":

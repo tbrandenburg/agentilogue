@@ -33,6 +33,7 @@
     "lint": "oxlint",
     "pretest": "node scripts/check-runtimes.cjs",
     "test": "bun test ./app ./lib ./scripts ./tests --pass-with-no-tests",
+    "test:e2e:heym": "node tests/e2e/a2a-heym.mjs",
     "assistant-ui:drift-check": "bun scripts/assistant-ui-drift.ts",
     "opencode:acp-proof": "bun scripts/opencode-acp-proof.ts",
     "premodels:check": "node scripts/check-runtimes.cjs",

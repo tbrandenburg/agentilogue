@@ -10,7 +10,7 @@ export function a2aCardUrl(value: string) {
 }
 
 // Deterministic choice: HTTP+JSON (streaming capable) first, else JSONRPC. The endpoint must be a
-// tenant-less loopback URL on the configured origin; its path is free.
+// tenant-less http(s) URL on the configured origin; its path is free.
 export function selectA2AInterface(
   card: A2AAgentCard,
   baseUrl: string,

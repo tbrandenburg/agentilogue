@@ -150,3 +150,54 @@ describe("withResultArtifacts", () => {
     assert.equal(withResultArtifacts(msg), msg);
   });
 });
+
+describe("structured search presentation", () => {
+  const message: A2AMessage = { messageId: "search", role: "agent", parts: [] };
+  it("renders a zero-result message without raw JSON and preserves identity", () => {
+    const original = {
+      ...message,
+      parts: [{ text: "Search results" }, { data: { query: "unknown", count: 0, results: [] } }],
+    };
+    const out = withResultArtifacts(original);
+    assert.equal(out.messageId, original.messageId);
+    assert.equal(out.parts[0], original.parts[0]);
+    assert.match(out.parts[1]?.text ?? "", /No results found/);
+    assert.equal(out.parts[1]?.data, undefined);
+    assert.deepEqual(original.parts[1]?.data, { query: "unknown", count: 0, results: [] });
+  });
+
+  it("renders link and snippet for a recognized result, escaping untrusted markup", () => {
+    const data = {
+      query: "agent",
+      count: 1,
+      results: [
+        {
+          title: "Agent [guide]",
+          url: "https://example.com/guide",
+          snippet: "Read ![img](https://bad.example/x)",
+        },
+      ],
+    };
+    const out = withResultArtifacts<A2AMessage>({ ...message, parts: [{ data }] });
+    const text = out.parts[0]?.text ?? "";
+    assert.match(text, /\*\*1 result\*\*/);
+    assert.ok(text.includes(String.raw`[Agent \[guide\]](https://example.com/guide)`));
+    assert.ok(text.includes(String.raw`\!\[img\]`));
+  });
+
+  it("does not construct unsafe links and preserves unsupported envelopes", () => {
+    const data = {
+      query: "x",
+      count: 1,
+      results: [{ title: "Unsafe", url: "javascript:alert(1)" }],
+    };
+    const out = withResultArtifacts({ ...message, parts: [{ text: JSON.stringify(data) }] });
+    assert.match(out.parts[0]?.text ?? "", /\*\*Unsafe\*\*/);
+    assert.doesNotMatch(out.parts[0]?.text ?? "", /javascript:/);
+    const unknown = {
+      ...message,
+      parts: [{ data: { query: "x", count: 1, results: [{ id: 1 }] } }],
+    };
+    assert.equal(withResultArtifacts(unknown), unknown);
+  });
+});

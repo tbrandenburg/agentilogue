@@ -10,9 +10,19 @@ export function isLocalAgentOrigin(value: string) {
 }
 
 export function isAgentEndpoint(value: string) {
-  if (!isLocalAgentOrigin(value)) return false;
-  const url = new URL(value);
-  return !url.username && !url.password && !url.hash && !url.search;
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === "https:" || isLocalAgentOrigin(value)) &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      !url.search &&
+      !/[?#]/.test(value)
+    );
+  } catch {
+    return false;
+  }
 }
 
 export const protocolLabel = (protocol: "ag-ui" | "a2a") => (protocol === "a2a" ? "A2A" : "AG-UI");
@@ -59,3 +69,24 @@ export const agentHeaders = (token?: string): Record<string, string> =>
   token ? { Authorization: `Bearer ${token}` } : {};
 
 export const agentFetchOptions = { redirect: "error", credentials: "omit" } as const;
+
+// Loopback agents are called directly; any other host goes through the same-origin proxy, which
+// receives the base URL as /api/agent-proxy/<base64url(url)>. Clients append their own paths.
+export function agentUrl(value: string, appOrigin?: string) {
+  if (isLocalAgentOrigin(value)) return value;
+  return `${appOrigin ?? window.location.origin}/api/agent-proxy/${btoa(
+    String.fromCharCode(...new TextEncoder().encode(value)),
+  )
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "")}`;
+}
+
+// A bearer token may only travel to https agents or to loopback ones.
+export function bearerAllowed(value: string) {
+  try {
+    return isLocalAgentOrigin(value) || new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}

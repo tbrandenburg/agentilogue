@@ -33,7 +33,7 @@ type Props = {
 const buttonClass =
   "inline-flex max-w-40 items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-muted-foreground/55";
 const popupClass =
-  "z-50 min-w-52 max-w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg";
+  "z-50 min-w-52 max-w-[min(22rem,calc(100vw-2rem))] max-h-[min(22rem,var(--available-height))] overflow-y-auto overscroll-contain rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg";
 const itemClass =
   "flex cursor-pointer items-center gap-2 rounded px-2.5 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[disabled]:cursor-not-allowed data-[disabled]:text-muted-foreground/70";
 
@@ -84,7 +84,12 @@ export function Picker({
         </Tooltip>
       </TooltipProvider>
       <Select.Portal>
-        <Select.Positioner className="z-50 outline-none" sideOffset={6}>
+        <Select.Positioner
+          className="z-50 outline-none"
+          sideOffset={6}
+          collisionPadding={16}
+          alignItemWithTrigger={false}
+        >
           <Select.Popup className={popupClass}>
             <Select.List>{children}</Select.List>
           </Select.Popup>
@@ -182,6 +187,22 @@ export function SessionControls({
         }}
       >
         <Option value="none">None</Option>
+        {external && external.connections.length > 0 && (
+          <Select.Group className="my-1 border-y py-1">
+            <Select.GroupLabel className="px-2.5 py-1 text-xs font-medium text-foreground/80">
+              External agents
+            </Select.GroupLabel>
+            {external.connections.map((connection) => (
+              <Option
+                key={connection.id}
+                value={`external:${connection.id}`}
+                disabled={!external.available}
+              >
+                {connection.name} · {protocolLabel(connection.protocol)}
+              </Option>
+            ))}
+          </Select.Group>
+        )}
         {runTargets.map((runTarget) => (
           <Option
             key={runTarget.id}
@@ -199,15 +220,6 @@ export function SessionControls({
             }
           >
             {runTarget.label}
-          </Option>
-        ))}
-        {external?.connections.map((connection) => (
-          <Option
-            key={connection.id}
-            value={`external:${connection.id}`}
-            disabled={!external.available}
-          >
-            {connection.name} · {protocolLabel(connection.protocol)}
           </Option>
         ))}
       </Picker>
