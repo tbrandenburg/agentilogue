@@ -126,7 +126,7 @@ Start a compatible backend on loopback or use a remote HTTPS one. Configure mode
 3. Select the named agent under **Run with** and enter the bearer token if prompted.
 
 - **AG-UI:** `http://127.0.0.1:8000/agent` — JSON POST with SSE responses.
-- **A2A:** `http://127.0.0.1:9999` or a full Agent Card URL — A2A 1.0 HTTP+JSON (streaming REST) or JSON-RPC (non-streaming).
+- **A2A:** `http://127.0.0.1:9999` or a full Agent Card URL — A2A 1.0 HTTP+JSON (streaming REST) or JSON-RPC (streaming when the card advertises it).
 
 Loopback backends are called directly from the browser (allow the app origin via CORS and authorize requests). Remote HTTPS backends are reached through a same-origin proxy in the app that blocks private/loopback/metadata targets, does not follow redirects and forwards only the bearer token and protocol headers; remote hosts see your conversation content. URL credentials, query strings and ambient cookies are disallowed. External-agent media URLs never load automatically; opening a link is an explicit browser action. Remote proxy requests are limited to 1 MiB uploads, 16 MiB responses, 8 simultaneous requests, 60 seconds of idle time and a 15-minute total upstream deadline. Close chats using a profile before editing or removing it.
 
