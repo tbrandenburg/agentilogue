@@ -2,6 +2,7 @@ import {
   A2AClient,
   type A2AAgentCard,
   type A2AMessage,
+  type A2AStreamEvent,
   type A2ATask,
 } from "@assistant-ui/react-a2a";
 import { a2aCardUrl, type A2AInterface } from "./a2a-connection";
@@ -61,15 +62,47 @@ export class A2AInterfaceClient extends A2AClient {
     this.rpc = fetcher(this);
   }
 
-  // The runtime reads the card through the client; JSON-RPC SSE is unsupported, so it must not
-  // see streaming for that binding.
+  // The runtime picks streamMessage or sendMessage from the card, so JSON-RPC streams only when
+  // the card advertises it.
   override async getAgentCard() {
     if (this.iface.binding === "HTTP+JSON") return this.card;
-    return { ...this.card, capabilities: { ...this.card.capabilities, streaming: false } };
+    return {
+      ...this.card,
+      capabilities: {
+        ...this.card.capabilities,
+        streaming: this.card.capabilities.streaming === true,
+      },
+    };
   }
 
   override streamMessage(...args: Parameters<A2AClient["streamMessage"]>) {
-    return withArtifactText(super.streamMessage(...args));
+    if (this.iface.binding === "HTTP+JSON") return withArtifactText(super.streamMessage(...args));
+    return withArtifactText(requireTerminal(this.rpcStream(...args), args[3]));
+  }
+
+  private async *rpcStream(...args: Parameters<A2AClient["streamMessage"]>) {
+    const [message, configuration, metadata, signal] = args;
+    const headers = await this["getHeaders"](true, signal);
+    const response = await fetch(this["baseUrl"], {
+      ...this["fetchOptions"],
+      method: "POST",
+      headers: { ...headers, Accept: "text/event-stream", "Content-Type": "application/json" },
+      body: rpcBody("SendStreamingMessage", sendParams(message, configuration, metadata)),
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.ok) await this["throwResponseError"](response);
+    if (!response.headers.get("content-type")?.includes("text/event-stream")) {
+      const body: unknown = await response
+        .clone()
+        .json()
+        .catch(() => undefined);
+      const error = isRecord(body) ? body.error : undefined;
+      if (isRecord(error) && typeof error.message === "string")
+        throw Object.assign(new Error(error.message), {
+          code: typeof error.code === "number" ? error.code : undefined,
+        });
+    }
+    return yield* this["parseSSE"](response);
   }
 
   override async sendMessage(
@@ -80,11 +113,7 @@ export class A2AInterfaceClient extends A2AClient {
     const [message, configuration, metadata, signal] = args;
     const result = await this.call(
       "SendMessage",
-      {
-        message: { ...message, role: `ROLE_${message.role.toUpperCase()}` },
-        ...(configuration ? { configuration } : {}),
-        ...(metadata ? { metadata } : {}),
-      },
+      sendParams(message, configuration, metadata),
       signal,
     );
     const value = isRecord(result) ? (result.task ?? result.message ?? result) : result;
@@ -105,9 +134,63 @@ export class A2AInterfaceClient extends A2AClient {
     return this.rpc("", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method, params }),
+      body: rpcBody(method, params),
       ...(signal ? { signal } : {}),
     });
+  }
+}
+
+const rpcBody = (method: string, params: unknown) =>
+  JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method, params });
+
+const sendParams = (
+  message: A2AMessage,
+  configuration: Parameters<A2AClient["sendMessage"]>[1],
+  metadata: Parameters<A2AClient["sendMessage"]>[2],
+) => ({
+  message: { ...message, role: `ROLE_${message.role.toUpperCase()}` },
+  ...(configuration ? { configuration } : {}),
+  ...(metadata ? { metadata } : {}),
+});
+
+const TERMINAL = new Set([
+  "completed",
+  "failed",
+  "canceled",
+  "rejected",
+  "input_required",
+  "auth_required",
+]);
+
+// An agent message ends the run only for a message-only reply; after a task or status event the
+// task state decides.
+const isTerminal = (event: A2AStreamEvent, tasked: boolean) =>
+  (event.type === "message" && !tasked) ||
+  (event.type === "task" && TERMINAL.has(event.task.status.state)) ||
+  (event.type === "statusUpdate" && TERMINAL.has(event.event.status.state));
+
+// The base client ends silently when the connection drops. Without a terminal event the run
+// would look complete, so fail it; the prompt is never resent.
+async function* requireTerminal<R>(
+  source: AsyncGenerator<A2AStreamEvent, R>,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<A2AStreamEvent, R> {
+  let finished = false;
+  let tasked = false;
+  for (;;) {
+    const next = await source.next();
+    if (next.done) {
+      if (!finished && !signal?.aborted) {
+        const reason = typeof next.value === "string" ? ` (${next.value})` : "";
+        throw new Error(
+          `A2A stream disconnected before a terminal event (premature disconnect)${reason}.`,
+        );
+      }
+      return next.value;
+    }
+    finished ||= isTerminal(next.value, tasked);
+    tasked ||= next.value.type === "task" || next.value.type === "statusUpdate";
+    yield next.value;
   }
 }
 

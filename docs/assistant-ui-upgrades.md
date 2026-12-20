@@ -45,6 +45,8 @@ titles match official thread metadata/list-item titles and restore after reload,
 with zero summarize requests or native HTTP 400 responses observed.
 The same-mount recovery failure and prior `0.2.29` evidence are retained in the
 [issue #34 report](spikes/2026-10-opencode-local-boundary-issue-34.md).
+`utils/href.ts` was refreshed from `@assistant-ui/react@0.15.44` (blob `da0010d3`, adds CSS background-image hardening); other copies remain at `0.15.40`.
+
 The copied inventory now matches the `0.15.40` release tag after formatting:
 **zero functional Thread patches and zero approved copied-source patches**.
 The `0.15.40` refresh changed 11 of the former 19 copies (attachment.aui,
