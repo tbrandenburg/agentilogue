@@ -140,8 +140,8 @@
     {
       "path": "components/assistant-ui/utils/href.ts",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/href.ts",
-      "upstreamBlob": "6d794c54da0ff8102f8e600a6073732792d78c3b",
-      "formattedSha256": "915088cb77476dbe92be4bc635a9b487f602d7e0456baa6ed22d7edb133707af",
+      "upstreamBlob": "da0010d39265b95c0066c1a64b2cf220f97cf3e0",
+      "formattedSha256": "c550f776d23be54bd5b4989a829ee6eacb31560ad18d2db59480520c80217ca8",
       "approvedPatches": []
     },
     {
