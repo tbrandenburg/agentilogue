@@ -1,46 +1,5 @@
-import type {
-  A2AArtifact,
-  A2AMessage,
-  A2APart,
-  A2AStreamEvent,
-  A2ATask,
-} from "@assistant-ui/react-a2a";
+import type { A2AMessage, A2APart, A2AStreamEvent, A2ATask } from "@assistant-ui/react-a2a";
 import { searchResultText, searchResultTextPart } from "./a2a-search-results";
-
-const isText = (artifact: A2AArtifact) =>
-  artifact.parts.some(
-    (part) => part.text !== undefined && (part.mediaType ?? "text/plain") === "text/plain",
-  );
-
-const textOf = (artifact: A2AArtifact) => artifact.parts.map((part) => part.text ?? "").join("");
-
-// Agents such as opencode-a2a-lite answer only through streamed text artifacts, which the
-// maintained runtime keeps in metadata. Re-emit their text as agent messages so it renders.
-export async function* withArtifactText<R>(
-  source: AsyncGenerator<A2AStreamEvent, R>,
-): AsyncGenerator<A2AStreamEvent, R> {
-  const texts = new Map<string, string>();
-  for (;;) {
-    const next = await source.next();
-    if (next.done) return next.value;
-    yield next.value;
-    if (next.value.type !== "artifactUpdate") continue;
-    const update = next.value.event;
-    if (!isText(update.artifact)) continue;
-    const previous = update.append ? (texts.get(update.artifact.artifactId) ?? "") : "";
-    texts.set(update.artifact.artifactId, previous + textOf(update.artifact));
-    yield {
-      type: "message",
-      message: {
-        messageId: `artifact-text:${update.taskId}`,
-        taskId: update.taskId,
-        contextId: update.contextId,
-        role: "agent",
-        parts: [{ text: [...texts.values()].join("\n\n"), mediaType: "text/plain" }],
-      },
-    };
-  }
-}
 
 const searchText = (part: A2APart) =>
   (part.data === undefined ? undefined : searchResultText(part.data)) ??
@@ -50,6 +9,58 @@ const partText = (part: A2APart) =>
   searchText(part) ??
   part.text ??
   (part.data === undefined ? "" : `\`\`\`json\n${JSON.stringify(part.data, null, 2)}\n\`\`\``);
+
+const artifactText = (parts: A2APart[]) => parts.map(partText).filter(Boolean).join("\n\n");
+
+const isPlainText = (part: A2APart | undefined): part is A2APart & { text: string } =>
+  part?.text !== undefined && part.data === undefined;
+
+// Appended text chunks continue the previous text part; other appended parts accumulate.
+function appendParts(previous: A2APart[], next: A2APart[]): A2APart[] {
+  const last = previous.at(-1);
+  const first = next[0];
+  if (!isPlainText(last) || !isPlainText(first)) return [...previous, ...next];
+  return [...previous.slice(0, -1), { ...last, text: last.text + first.text }, ...next.slice(1)];
+}
+
+// Agents such as opencode-a2a-lite answer only through streamed artifacts, which the
+// maintained runtime keeps in metadata. Re-emit their text and JSON data as agent messages, with
+// the same part rendering as completed tasks, so they render.
+export async function* withArtifactText<R>(
+  source: AsyncGenerator<A2AStreamEvent, R>,
+): AsyncGenerator<A2AStreamEvent, R> {
+  const artifacts = new Map<string, A2APart[]>();
+  for (;;) {
+    const next = await source.next();
+    if (next.done) return next.value;
+    if (next.value.type === "task") {
+      yield { type: "task", task: withResultArtifacts(next.value.task) };
+      continue;
+    }
+    yield next.value;
+    if (next.value.type !== "artifactUpdate") continue;
+    const update = next.value.event;
+    const id = update.artifact.artifactId;
+    artifacts.set(
+      id,
+      update.append
+        ? appendParts(artifacts.get(id) ?? [], update.artifact.parts)
+        : update.artifact.parts,
+    );
+    const text = [...artifacts.values()].map(artifactText).filter(Boolean).join("\n\n");
+    if (!text) continue;
+    yield {
+      type: "message",
+      message: {
+        messageId: `artifact-text:${update.taskId}`,
+        taskId: update.taskId,
+        contextId: update.contextId,
+        role: "agent",
+        parts: [{ text, mediaType: "text/plain" }],
+      },
+    };
+  }
+}
 
 function withSearchParts(message: A2AMessage): A2AMessage {
   let changed = false;
@@ -73,10 +84,10 @@ export function withResultArtifacts<R extends A2ATask | A2AMessage>(result: R): 
   if (!result.artifacts?.length) {
     return message !== previous ? { ...result, status: { ...result.status, message } } : result;
   }
-  const texts = result.artifacts
-    .map((artifact) => artifact.parts.map(partText).filter(Boolean).join("\n\n"))
-    .filter(Boolean);
-  if (!texts.length) {
+  const shown = new Set(message?.parts.map((part) => part.text));
+  const texts = result.artifacts.map((artifact) => artifactText(artifact.parts)).filter(Boolean);
+  const fresh = texts.filter((text) => !shown.has(text));
+  if (!fresh.length) {
     return message !== previous ? { ...result, status: { ...result.status, message } } : result;
   }
   return {
@@ -88,7 +99,7 @@ export function withResultArtifacts<R extends A2ATask | A2AMessage>(result: R): 
         taskId: result.id,
         contextId: result.contextId,
         role: "agent",
-        parts: [...(message?.parts ?? []), { text: texts.join("\n\n"), mediaType: "text/plain" }],
+        parts: [...(message?.parts ?? []), { text: fresh.join("\n\n"), mediaType: "text/plain" }],
       },
     },
   };
