@@ -181,8 +181,22 @@ describe("A2A JSON-RPC streaming against a real server", () => {
           }),
         );
       }
+      if (prompt === "jsonerror") {
+        response.writeHead(200, { "Content-Type": "application/json" });
+        return response.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            error: { code: -32000, message: "exploded" },
+          }),
+        );
+      }
       response.writeHead(200, { "Content-Type": "text/event-stream" });
       open.push(response);
+      if (prompt === "msgonly")
+        return response.end(
+          frame({ message: { messageId: "m", role: "ROLE_AGENT", parts: [{ text: "hi" }] } }),
+        );
       if (prompt === "rpcerror")
         return response.end(
           `data: ${JSON.stringify({ jsonrpc: "2.0", id: "1", error: { code: -32001, message: "nope" } })}\n\n`,
@@ -192,6 +206,10 @@ describe("A2A JSON-RPC streaming against a real server", () => {
       );
       response.write(frame(working));
       if (prompt === "drop") return response.end();
+      if (prompt === "msgdrop")
+        return response.end(
+          frame({ message: { messageId: "m", role: "ROLE_AGENT", parts: [{ text: "hi" }] } }),
+        );
       if (prompt === "hold") return;
       if (prompt === "split") {
         const text = frame({
@@ -293,6 +311,28 @@ describe("A2A JSON-RPC streaming against a real server", () => {
       client().streamMessage(prompt("rpcerror")).next(),
       (error: Error & { code?: number }) => error.message === "nope" && error.code === -32001,
     );
+  });
+
+  it("surfaces a JSON-RPC error returned with a non-SSE content type", async () => {
+    await assert.rejects(
+      client().streamMessage(prompt("jsonerror")).next(),
+      (error: Error & { code?: number }) => error.message === "exploded" && error.code === -32000,
+    );
+  });
+
+  it("treats a message after a task event as non-terminal", async () => {
+    await assert.rejects(
+      (async () => {
+        for await (const _event of client().streamMessage(prompt("msgdrop")));
+      })(),
+      /premature disconnect/,
+    );
+  });
+
+  it("accepts a message-only reply followed by a clean close", async () => {
+    const types: string[] = [];
+    for await (const event of client().streamMessage(prompt("msgonly"))) types.push(event.type);
+    assert.deepEqual(types, ["message"]);
   });
 
   it("fails a premature disconnect and sends the prompt exactly once", async () => {

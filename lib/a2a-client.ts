@@ -91,6 +91,17 @@ export class A2AInterfaceClient extends A2AClient {
       ...(signal ? { signal } : {}),
     });
     if (!response.ok) await this["throwResponseError"](response);
+    if (!response.headers.get("content-type")?.includes("text/event-stream")) {
+      const body: unknown = await response
+        .clone()
+        .json()
+        .catch(() => undefined);
+      const error = isRecord(body) ? body.error : undefined;
+      if (isRecord(error) && typeof error.message === "string")
+        throw Object.assign(new Error(error.message), {
+          code: typeof error.code === "number" ? error.code : undefined,
+        });
+    }
     return yield* this["parseSSE"](response);
   }
 
@@ -151,8 +162,10 @@ const TERMINAL = new Set([
   "auth_required",
 ]);
 
-const isTerminal = (event: A2AStreamEvent) =>
-  event.type === "message" ||
+// An agent message ends the run only for a message-only reply; after a task or status event the
+// task state decides.
+const isTerminal = (event: A2AStreamEvent, tasked: boolean) =>
+  (event.type === "message" && !tasked) ||
   (event.type === "task" && TERMINAL.has(event.task.status.state)) ||
   (event.type === "statusUpdate" && TERMINAL.has(event.event.status.state));
 
@@ -163,14 +176,20 @@ async function* requireTerminal<R>(
   signal: AbortSignal | undefined,
 ): AsyncGenerator<A2AStreamEvent, R> {
   let finished = false;
+  let tasked = false;
   for (;;) {
     const next = await source.next();
     if (next.done) {
-      if (!finished && !signal?.aborted)
-        throw new Error("A2A stream disconnected before a terminal event (premature disconnect).");
+      if (!finished && !signal?.aborted) {
+        const reason = typeof next.value === "string" ? ` (${next.value})` : "";
+        throw new Error(
+          `A2A stream disconnected before a terminal event (premature disconnect)${reason}.`,
+        );
+      }
       return next.value;
     }
-    finished ||= isTerminal(next.value);
+    finished ||= isTerminal(next.value, tasked);
+    tasked ||= next.value.type === "task" || next.value.type === "statusUpdate";
     yield next.value;
   }
 }
