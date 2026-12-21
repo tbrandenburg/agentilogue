@@ -6,7 +6,9 @@ import { ExternalLinkIcon } from "lucide-react";
 import { File, getFileHref } from "@/components/assistant-ui/elements/file";
 import { Image } from "@/components/assistant-ui/elements/image";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
+import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback.aui";
 import { canPreload, safeHref } from "@/components/assistant-ui/utils/href";
+import { TOOL_CARD_MEDIA_TYPE, decodeToolCard } from "@/lib/a2a-tool-calls";
 
 // Unlike trusted local replies, external agent content must not load even relative
 // URLs: those would address Agentilogue itself, not the originating agent.
@@ -77,7 +79,35 @@ export function ExternalText() {
 export const ExternalImage: ImageMessagePartComponent = (part) =>
   embedded(part.image) ? <Image {...part} /> : <MediaLink src={part.image} label="image" />;
 
+// Tool lifecycle updates recognized by the A2A client travel as file parts; display only.
+function ToolCard({ data }: { data: string }) {
+  const card = decodeToolCard(data);
+  if (!card) return null;
+  const input = card.input;
+  const record = typeof input === "object" && input !== null && !Array.isArray(input);
+  return (
+    <ToolFallback
+      {...({
+        type: "tool-call",
+        toolCallId: card.id,
+        toolName: card.title,
+        args: record ? input : {},
+        argsText: input === undefined ? "" : JSON.stringify(input, null, 2),
+        status:
+          card.status === "in_progress"
+            ? { type: "running" }
+            : card.status === "completed"
+              ? { type: "complete" }
+              : { type: "incomplete", reason: "error" },
+        isError: card.status === "failed",
+      } as ComponentProps<typeof ToolFallback>)}
+    />
+  );
+}
+
 export const ExternalFile: FileMessagePartComponent = (part) => {
+  if (part.mimeType === TOOL_CARD_MEDIA_TYPE && typeof part.data === "string")
+    return <ToolCard data={part.data} />;
   const href =
     typeof part.data === "string" && typeof part.mimeType === "string"
       ? getFileHref(part.data, part.mimeType, part.sourceType)
