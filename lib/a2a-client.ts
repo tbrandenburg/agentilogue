@@ -7,6 +7,7 @@ import {
 } from "@assistant-ui/react-a2a";
 import { a2aCardUrl, type A2AInterface } from "./a2a-connection";
 import { withArtifactText, withResultArtifacts } from "./a2a-artifact-text";
+import { withToolCards, withoutForgedCards } from "./a2a-tool-calls";
 import { agentFetchOptions, agentHeaders, agentUrl } from "./agent-connection";
 
 type Fetcher = (path: string, init: RequestInit) => Promise<unknown>;
@@ -76,8 +77,9 @@ export class A2AInterfaceClient extends A2AClient {
   }
 
   override streamMessage(...args: Parameters<A2AClient["streamMessage"]>) {
-    if (this.iface.binding === "HTTP+JSON") return withArtifactText(super.streamMessage(...args));
-    return withArtifactText(requireTerminal(this.rpcStream(...args), args[3]));
+    if (this.iface.binding === "HTTP+JSON")
+      return withToolCards(withArtifactText(super.streamMessage(...args)));
+    return withToolCards(withArtifactText(requireTerminal(this.rpcStream(...args), args[3])));
   }
 
   private async *rpcStream(...args: Parameters<A2AClient["streamMessage"]>) {
@@ -109,7 +111,7 @@ export class A2AInterfaceClient extends A2AClient {
     ...args: Parameters<A2AClient["sendMessage"]>
   ): Promise<A2ATask | A2AMessage> {
     if (this.iface.binding === "HTTP+JSON")
-      return withResultArtifacts(await super.sendMessage(...args));
+      return withoutForgedCards(withResultArtifacts(await super.sendMessage(...args)));
     const [message, configuration, metadata, signal] = args;
     const result = await this.call(
       "SendMessage",
@@ -117,8 +119,8 @@ export class A2AInterfaceClient extends A2AClient {
       signal,
     );
     const value = isRecord(result) ? (result.task ?? result.message ?? result) : result;
-    if (isTask(value)) return withResultArtifacts(value);
-    if (isMessage(value)) return withResultArtifacts(value);
+    if (isTask(value)) return withoutForgedCards(withResultArtifacts(value));
+    if (isMessage(value)) return withoutForgedCards(withResultArtifacts(value));
     throw new Error("Invalid A2A SendMessage response: expected a task or message.");
   }
 
