@@ -1,5 +1,7 @@
 # Issue #37: Native recovery guidance and bounded outage investigation
 
+> **Historical only:** This report covers the retired native OpenCode lane ([#119](https://github.com/tbrandenburg/agentilogue/issues/119)). Recovery steps and commands below are not current setup guidance; OpenCode remains available through ACP.
+
 ## Result
 
 The recovery UX is verified: a failed status/history recheck displays exactly:

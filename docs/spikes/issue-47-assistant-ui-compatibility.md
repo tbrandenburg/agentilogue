@@ -1,5 +1,7 @@
 # Issue #47: released assistant-ui compatibility gate
 
+> **Historical only:** Native OpenCode compatibility described here belongs to the integration retired by [#119](https://github.com/tbrandenburg/agentilogue/issues/119). OpenCode remains available through ACP.
+
 **Assessment: released dependency/source upgrade and scoped runtime E2E passed.** Verified on 2026-10-23 with Bun 1.3.9. The released composer slot is the concrete upgrade reason. This supersedes the earlier deferred assessment. The subsequent #46 migration and coordinator [browser acceptance report](/docs/spikes/issue-46-47-e2e.md) verify the combined result; native production hardening and the known outage limitation remain outside this approval.
 
 ## Exact compatibility matrix

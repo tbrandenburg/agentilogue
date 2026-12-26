@@ -4,7 +4,7 @@
 
 ![agentilogue chat showing a multiturn conversation](docs/assets/agentilogue-chat.png)
 
-Chat with OpenAI models, local coding agents or your own agent backend. Pick a runtime per chat, with native controls where supported. No IDE, orchestration engine or agent framework.
+Chat with OpenAI models, local coding agents or your own agent backend. Pick a runtime per chat, with provider controls where supported. No IDE, orchestration engine or agent framework.
 
 Built with [assistant-ui](https://github.com/assistant-ui/assistant-ui) and [Next.js](https://nextjs.org/). [MIT licensed](LICENSE).
 
@@ -65,16 +65,15 @@ Open [http://localhost:3000](http://localhost:3000). Use `bun run setup`, not di
 
 Choose a backend in a fresh chat using **Run with**. Capabilities and lifecycle guarantees differ by integration.
 
-| Integration       | Status                 | Setup                                                           |
-| ----------------- | ---------------------- | --------------------------------------------------------------- |
-| AI SDK · OpenAI   | Supported              | [Quick start](#quick-start)                                     |
-| opencode ACP      | Supported · opt-in     | [ACP](#acp)                                                     |
-| opencode · Native | Trusted-local · opt-in | [Native setup](#native--supported-for-trusted-local-use-opt-in) |
-| Codex ACP         | Opt-in                 | [Codex guide](docs/codex-acp.md)                                |
-| AG-UI             | Experimental           | [AG-UI guide](docs/ag-ui.md)                                    |
-| A2A               | Experimental           | [A2A guide](docs/a2a.md)                                        |
+| Integration     | Status             | Setup                            |
+| --------------- | ------------------ | -------------------------------- |
+| AI SDK · OpenAI | Supported          | [Quick start](#quick-start)      |
+| opencode (ACP)  | Supported · opt-in | [ACP](#acp)                      |
+| Codex ACP       | Opt-in             | [Codex guide](docs/codex-acp.md) |
+| AG-UI           | Experimental       | [AG-UI guide](docs/ag-ui.md)     |
+| A2A             | Experimental       | [A2A guide](docs/a2a.md)         |
 
-Native opencode is supported within the trusted-local boundary; its upstream adapter API is experimental. AG-UI and A2A await backend-specific browser and lifecycle acceptance. Pi, Claude Code and GitHub Copilot are not yet available.
+AG-UI and A2A await backend-specific browser and lifecycle acceptance. Pi, Claude Code and GitHub Copilot are not yet available.
 
 ## Optional local opencode integrations
 
@@ -92,31 +91,7 @@ OPENCODE_ACP_CWD=/absolute/path/to/project
 # OPENCODE_ACP_EXECUTABLE=/absolute/path/to/opencode
 ```
 
-Select **opencode** under **Run with** after restarting. Read the [ACP API behavior and security limits](docs/opencode-agent-api.md) before enabling.
-
-### Native — Supported for trusted-local use (opt-in)
-
-Use one trusted user's own projects and sessions on one machine. Both servers must bind to loopback; the opencode server requires HTTP Basic authentication and the exact configured app origin.
-
-Start the tested opencode server generation from the intended project directory (requires Bun):
-
-```bash
-OPENCODE_SERVER_PASSWORD='choose-a-local-password' bunx --package opencode-ai@1.18.35 opencode serve --hostname 127.0.0.1 --cors http://localhost:3000
-```
-
-Configure the app server and restart:
-
-```env
-OPENCODE_NATIVE_ENABLED=1
-OPENCODE_NATIVE_URL=http://127.0.0.1:4096
-OPENCODE_NATIVE_APP_ORIGIN=http://localhost:3000
-```
-
-Select **opencode · Native** and enter the server password in the chat when prompted. Never put that password in app configuration or browser storage. Adjust the configured origin and server CORS together if you change the app port.
-
-Model and agent choices lock after the first message. If outage recovery fails, reload, re-enter the password and inspect partial work before retrying. Prompts are never automatically resent.
-
-Read [native support limits, tested versions and recovery](docs/opencode-native-known-issues.md) before enabling. The tested adapter is `@assistant-ui/react-opencode@0.2.30` with SDK/server `1.18.35`; retest upgrades. To disable, unset `OPENCODE_NATIVE_ENABLED` or set it to `0` and restart.
+Select **opencode (ACP)** under **Run with** after restarting. Read the [ACP API behavior and security limits](docs/opencode-agent-api.md) before enabling.
 
 ## Optional local Codex ACP
 
@@ -141,7 +116,7 @@ See the [AG-UI guide](docs/ag-ui.md) and [A2A guide](docs/a2a.md) for supported 
 
 - **Local is not a sandbox.** Chat tabs are not project-isolation or authorization boundaries. Agent tools retain their native permissions. Loopback and CORS are not caller authentication.
 - **Know where data goes.** The selected backend receives conversation content and owns model/tool execution for agent integrations. AI SDK chat sends requests to OpenAI; a local UI does not make model inference local.
-- **Know what survives reload.** AI SDK transcripts are in memory. ACP runs and observation state are not durable. Native opencode mappings use tab-local `sessionStorage`; its password stays in memory. External connection profiles use local storage when available; tokens and conversations are memory-only.
+- **Know what survives reload.** AI SDK transcripts are in memory. ACP runs and observation state are not durable. External connection profiles use local storage when available; tokens and conversations are memory-only. Old native opencode tab mappings are ignored and never resumed; browser storage cleanup is best-effort, so those conversations cannot be recovered.
 - **Stop is not always completion.** After a disconnect, interruption or transport error, an agent outcome may be unknown. Inspect backend state and partial work before retrying; repeated prompts can repeat side effects. Seamless reconnect is not guaranteed.
 
 See each integration guide for its authorization, cancellation and recovery limits.
@@ -154,7 +129,6 @@ One assistant-ui conversation surface, separate runtimes. ACP uses an app-owned 
 assistant-ui Thread
   ├─ AI SDK          → /api/chat → OpenAI
   ├─ ACP             → app API → opencode / Codex
-  ├─ opencode Native → authenticated local server
   ├─ AG-UI           → configured agent endpoint
   └─ A2A             → configured agent endpoint
 ```

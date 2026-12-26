@@ -16,22 +16,18 @@ import type { ThreadComponents } from "@/components/assistant-ui/elements/thread
 import { SessionControlsProvider } from "@/components/assistant-ui/elements/session-controls-slot";
 import { AiSdkSessionControls } from "@/components/assistant-ui/elements/ai-sdk-session-controls";
 import type { RunTargetId } from "@/lib/run-target";
-import type { OpenCodeNativeAvailability } from "@/lib/opencode-native-config";
-import { parseStoredNativeSessions, serializeNativeSessions } from "@/lib/native-session-storage";
-import type { NativeSelection } from "@/lib/native-selection";
 import { AGENT_THREAD_COMPONENTS, OpenCodeSessionRuntime } from "./opencode-session";
-import { OpenCodeNativeSessionRuntime } from "./opencode-native-session";
 import { ExternalAgentSessionRuntime } from "./external-agent-session";
 import { ExternalConnectionsProvider } from "@/components/agent-connections";
+import { discardRetiredNativeSessions } from "@/lib/retired-native-session-storage";
 
-type ChatSession = NativeSelection & {
+type ChatSession = {
   id: string;
   title: string;
   projectName: string;
   openCodeProjectName: string;
   runTarget: RunTargetId | null;
   model?: string;
-  nativeSessionId?: string;
   codexProjectName?: string;
   connectionId?: string;
 };
@@ -59,7 +55,6 @@ type AssistantProps = {
   codexProjectName?: string;
   hasOpenAIKey: boolean;
   hasOpenCodeApi: boolean;
-  nativeOpenCode: OpenCodeNativeAvailability;
   initialConversationId: string;
   openCodeProjectName: string;
   projectName: string;
@@ -70,7 +65,6 @@ export const Assistant = ({
   codexProjectName,
   hasOpenAIKey,
   hasOpenCodeApi,
-  nativeOpenCode,
   initialConversationId,
   openCodeProjectName,
   projectName,
@@ -82,49 +76,17 @@ export const Assistant = ({
   const [activeId, setActiveId] = useState(initialSession.id);
   const [runningIds, setRunningIds] = useState<string[]>([]);
   const [restored, setRestored] = useState(false);
-  const [storageUnavailable, setStorageUnavailable] = useState(false);
   const nextTitleNumber = useRef(2);
 
   useEffect(() => {
     try {
-      const saved = parseStoredNativeSessions(
-        window.sessionStorage.getItem("agentilogue:native-sessions:v1"),
-        projectName,
-        openCodeProjectName,
-      );
-      if (saved) {
-        setSessions(saved.sessions);
-        setActiveId(saved.activeId);
-        nextTitleNumber.current =
-          Math.max(
-            1,
-            ...saved.sessions.map((session) =>
-              Number(/^chat (\d+)$/.exec(session.title)?.[1] ?? 1),
-            ),
-          ) + 1;
-      }
+      discardRetiredNativeSessions(window.sessionStorage);
     } catch {
-      setStorageUnavailable(true);
+      // The retired mapping is never read, so storage cleanup failure cannot restore a runtime.
     } finally {
       setRestored(true);
     }
-  }, [openCodeProjectName, projectName]);
-
-  useEffect(() => {
-    if (!restored || storageUnavailable) return;
-    try {
-      const serialized = serializeNativeSessions(
-        sessions,
-        activeId,
-        projectName,
-        openCodeProjectName,
-      );
-      if (serialized) window.sessionStorage.setItem("agentilogue:native-sessions:v1", serialized);
-      else window.sessionStorage.removeItem("agentilogue:native-sessions:v1");
-    } catch {
-      setStorageUnavailable(true);
-    }
-  }, [activeId, openCodeProjectName, projectName, restored, sessions, storageUnavailable]);
+  }, []);
 
   const updateSession = (id: string, update: Partial<ChatSession>) => {
     setSessions((current) =>
@@ -156,7 +118,7 @@ export const Assistant = ({
   if (!restored) {
     return (
       <main role="status" className="grid h-dvh place-items-center text-sm text-muted-foreground">
-        Restoring native sessions…
+        Restoring sessions…
       </main>
     );
   }
@@ -166,11 +128,6 @@ export const Assistant = ({
       boundIds={sessions.flatMap((session) => (session.connectionId ? [session.connectionId] : []))}
     >
       <main className="h-dvh px-3 pt-2 md:px-6">
-        {storageUnavailable ? (
-          <p role="alert" className="mx-auto mb-2 max-w-4xl text-xs text-destructive">
-            Native session reload recovery is unavailable in this browser tab.
-          </p>
-        ) : null}
         <Tabs.Root
           value={activeId}
           onValueChange={(value) => setActiveId(String(value))}
@@ -228,7 +185,6 @@ export const Assistant = ({
                   hasCodexApi={hasCodexApi}
                   hasOpenAIKey={hasOpenAIKey}
                   hasOpenCodeApi={hasOpenCodeApi}
-                  nativeOpenCode={nativeOpenCode}
                   isActive={activeId === session.id}
                   onUpdate={(update) => updateSession(session.id, update)}
                   onRunningChange={updateRunning}
@@ -247,7 +203,6 @@ export type SessionRuntimeProps = {
   session: ChatSession;
   hasOpenAIKey: boolean;
   hasOpenCodeApi: boolean;
-  nativeOpenCode: OpenCodeNativeAvailability;
   isActive: boolean;
   onUpdate: (update: Partial<ChatSession>) => void;
   onRunningChange: (id: string, running: boolean) => void;
@@ -256,8 +211,6 @@ export type SessionRuntimeProps = {
 const SessionRuntime = (props: SessionRuntimeProps) =>
   props.session.runTarget === "opencode:cli" || props.session.runTarget === "codex:cli" ? (
     <OpenCodeSessionRuntime {...props} />
-  ) : props.session.runTarget === "opencode:native" ? (
-    <OpenCodeNativeSessionRuntime {...props} />
   ) : props.session.runTarget === "ag-ui:http" || props.session.runTarget === "a2a:http" ? (
     <ExternalAgentSessionRuntime key={props.session.connectionId} {...props} />
   ) : (
@@ -269,7 +222,6 @@ const AiSdkSessionRuntime = ({
   session,
   hasOpenAIKey,
   hasOpenCodeApi,
-  nativeOpenCode,
   isActive,
   onUpdate,
   onRunningChange,
@@ -298,8 +250,6 @@ const AiSdkSessionRuntime = ({
         hasOpenAIKey={hasOpenAIKey}
         hasOpenCodeApi={hasOpenCodeApi}
         hasCodexApi={hasCodexApi}
-        hasOpenCodeNative={nativeOpenCode.enabled}
-        nativeOpenCodeReason={nativeOpenCode.enabled ? undefined : nativeOpenCode.reason}
         providerControls={
           <AiSdkSessionControls config={session} hasOpenAIKey={hasOpenAIKey} onChange={onUpdate} />
         }

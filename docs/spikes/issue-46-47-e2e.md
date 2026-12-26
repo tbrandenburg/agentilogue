@@ -1,5 +1,7 @@
 # Issues #47 → #46: released-stack browser acceptance
 
+> **Historical only:** Native OpenCode behavior in this report belongs to the integration retired by [#119](https://github.com/tbrandenburg/agentilogue/issues/119). The proof command below references a removed native test; OpenCode remains available through ACP.
+
 **WORKING for the tested upgrade scope.** The coordinator executed the real
 production-build proof on 2026-10-23, finishing at **20:17:41 UTC**. This is not
 native opencode production approval or a claim that outage recovery is fixed.

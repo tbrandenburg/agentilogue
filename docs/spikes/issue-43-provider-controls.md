@@ -1,5 +1,7 @@
 # Issue #43: provider-controls follow-up evidence
 
+> **Historical only:** Native OpenCode controls described here were retired by [#119](https://github.com/tbrandenburg/agentilogue/issues/119). This report is not current setup guidance; OpenCode remains available through ACP.
+
 ## Decision and scope
 
 The provider-controls refactor is separated from PR #49 into its own follow-up branch. The shared composer rail now owns only Project and Run with. AI SDK model/agent controls and native opencode agent/model controls are separate provider-local children mounted below their matching `AssistantRuntimeProvider`.
