@@ -108,7 +108,7 @@ OPENCODE_NATIVE_APP_ORIGIN=http://localhost:3000
 
 Set `OPENCODE_NATIVE_URL` to the origin reported by the running service's discovery (example above); do not start a second opencode service for agentilogue. The app process must run as the same OS user so it can discover the background service. Select **opencode · Native**.
 
-Model and agent choices lock after the first message. If service recovery fails, reload and inspect partial work before retrying. Prompts are never automatically resent.
+Model and agent choices lock after the first message. The v2 flow has live acceptance for permission denial, late-approval suppression, active-run reload and Stop during a live tool. Service outage recovery is not verified; reload and inspect partial work before retrying. Prompts are never automatically resent.
 
 Read [native support limits, tested versions and recovery](docs/opencode-native-known-issues.md) before enabling. The native lane is pinned to `@opencode/client@2.6.7`; retest client/server upgrades. To disable, unset `OPENCODE_NATIVE_ENABLED` or set it to `0` and restart.
 
