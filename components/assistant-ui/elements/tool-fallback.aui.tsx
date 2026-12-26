@@ -132,6 +132,24 @@ function ToolFallbackDuration({ className, ...props }: React.ComponentProps<"spa
   );
 }
 
+export type ToolCallOutcome = "interrupted" | "failed" | "cancelled";
+
+function getToolCallOutcome(
+  status?: ToolCallMessagePartStatus,
+  isError?: ToolCallMessagePart["isError"],
+): ToolCallOutcome | undefined {
+  const reportedType = status?.type ?? "complete";
+  const statusType = reportedType === "complete" && isError ? "incomplete" : reportedType;
+  if (statusType !== "incomplete") return undefined;
+  if (status?.type === "incomplete" && status.reason === "cancelled") {
+    return "cancelled";
+  }
+  // The run stopped before the call returned and no tool error was
+  // reported, so the outcome of the call is unknown: its request may
+  // still have reached the tool.
+  return isError ? "failed" : "interrupted";
+}
+
 function ToolFallbackTrigger({
   toolName,
   status,
@@ -145,15 +163,12 @@ function ToolFallbackTrigger({
   isError?: ToolCallMessagePart["isError"];
   responseDeliveryStatus?: ToolCallMessagePart["responseDeliveryStatus"];
 }) {
-  const reportedType = status?.type ?? "complete";
-  const statusType = reportedType === "complete" && isError ? "incomplete" : reportedType;
+  const outcome = getToolCallOutcome(status, isError);
+  const statusType = outcome !== undefined ? "incomplete" : (status?.type ?? "complete");
   const isRunning = statusType === "running";
-  const isCancelled = status?.type === "incomplete" && status.reason === "cancelled";
-  // The run stopped before the call returned and no tool error was
-  // reported, so the outcome of the call is unknown: its request may
-  // still have reached the tool.
-  const isInterrupted = statusType === "incomplete" && !isCancelled && !isError;
-  const incompleteLabel = isCancelled ? "Cancelled" : isInterrupted ? "Interrupted" : "Failed";
+  const isCancelled = outcome === "cancelled";
+  const incompleteLabel =
+    outcome === "cancelled" ? "Cancelled" : outcome === "interrupted" ? "Interrupted" : "Failed";
 
   const Icon = statusIconMap[statusType];
   const label =
@@ -663,7 +678,9 @@ type ToolFallbackApprovalProps = React.ComponentPropsWithoutRef<"div"> &
     approval?: ToolCallMessagePart["approval"];
   };
 
-const ToolFallbackApproval = forwardRef<HTMLDivElement, ToolFallbackApprovalProps>(
+const ToolFallbackApproval: React.ForwardRefExoticComponent<
+  React.PropsWithoutRef<ToolFallbackApprovalProps> & React.RefAttributes<HTMLDivElement>
+> = forwardRef<HTMLDivElement, ToolFallbackApprovalProps>(
   function ToolFallbackApproval(props, ref) {
     const carryFocusRef = useRef(false);
     return (
@@ -1203,6 +1220,7 @@ ToolFallback.Approval = ToolFallbackApproval;
 
 export {
   formatUnknownValue,
+  getToolCallOutcome,
   offersInterruptAction,
   ToolFallback,
   ToolFallbackRoot,

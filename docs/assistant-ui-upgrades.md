@@ -14,8 +14,12 @@ compare upstream source in CI. It does not rewrite source files or access GitHub
 Verify exact upstream blobs when explicitly refreshing the baseline, as described
 in the release procedure below.
 
-The copied elements are sourced from `assistant-ui/assistant-ui` at
+The copied baseline was refreshed from `assistant-ui/assistant-ui` at
 `@assistant-ui/react@0.15.40` (tag commit `49576871e4c83e55296ea9513da8532d8b50f76b`).
+The latest-release comparison subsequently identified changes in Thread and
+ToolFallback; those two files now track the `@assistant-ui/react@0.16.0` release
+at commit `de4584cd326dca5c022242d576d6ef37cf5aafa9`. The app-owned
+`AssistantText`, `AssistantImage`, and `AssistantFile` slots remain in Thread.
 Each manifest entry records its exact registry path and Git blob SHA. Do not
 refresh these files from the live registry or `main`.
 
@@ -29,16 +33,16 @@ sources and manifest together when intentionally adopting a released change.
 The existing `bun run assistant-ui:drift-check` separately checks local copies.
 The maintainer must require `assistant-ui upstream diff` in main branch rules.
 
-The exact package baseline is `@assistant-ui/react@0.15.40`,
-`@assistant-ui/ai-sdk@0.0.21`, `@assistant-ui/react-markdown@0.14.27`, and
-`@assistant-ui/next@0.0.27`.
+The exact package baseline is `@assistant-ui/react@0.16.0`,
+`@assistant-ui/ai-sdk@0.0.26`, `@assistant-ui/react-markdown@0.14.31`, and
+`@assistant-ui/next@0.0.28`.
 
 The trusted-local native opencode lane separately pins the upstream experimental adapter
-`@assistant-ui/react-opencode@0.2.30` and `@opencode-ai/sdk@1.18.35`.
-Root overrides pin `@assistant-ui/core@0.3.40`, `@assistant-ui/store@0.3.26`,
-and `@assistant-ui/tap@0.9.28`; `assistant-stream` is pinned and overridden
-to one shared `0.3.60` version. `@assistant-ui/react-a2a@0.2.54` and
-`@assistant-ui/react-ag-ui@0.1.12` stay unchanged (their peer ranges accept the new tap/store).
+`@assistant-ui/react-opencode@0.2.42` and `@opencode-ai/sdk@1.19.6`.
+Root overrides pin `@assistant-ui/core@0.3.46`, `@assistant-ui/store@0.3.26`,
+and `@assistant-ui/tap@0.9.29`; `assistant-stream` is pinned and overridden
+to one shared `0.3.65` version. The A2A and AG-UI adapters are
+`@assistant-ui/react-a2a@0.2.62` and `@assistant-ui/react-ag-ui@0.1.21`.
 The adapter upgrade removed the app's temporary title-request workaround and
 its dedicated tests. Browser evidence for `0.2.30` confirms generated server
 titles match official thread metadata/list-item titles and restore after reload,
@@ -47,8 +51,8 @@ The same-mount recovery failure and prior `0.2.29` evidence are retained in the
 [issue #34 report](spikes/2026-10-opencode-local-boundary-issue-34.md).
 `utils/href.ts` was refreshed from `@assistant-ui/react@0.15.44` (blob `da0010d3`, adds CSS background-image hardening); other copies remain at `0.15.40`.
 
-The copied inventory now matches the `0.15.40` release tag after formatting:
-**zero functional Thread patches and zero approved copied-source patches**.
+The copied inventory tracks the verified manifest blobs after formatting.
+Thread retains its approved app-owned content-slot patch.
 The `0.15.40` refresh changed 11 of the former 19 copies (attachment.aui,
 follow-up-suggestions.aui, image, markdown-text, media-player, model-selector,
 reasoning.aui, surfaces, thread.aui, tool-fallback.aui, tool-group.aui) and adds
