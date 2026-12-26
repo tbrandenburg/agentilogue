@@ -39,35 +39,33 @@ flowchart TB
     ROOT --> ACP["useExternalStoreRuntime · implemented"]
     ACP --> API["/api/agent · admitted runs / observation / controls"]
     API --> PORT["AgentProvider → opencode ACP"]
-    ROOT --> NATIVE["useOpenCodeRuntime · trusted-local opt-in"]
-    NATIVE --> UPSTREAM["authenticated loopback opencode SDK/server"]
     ROOT --> AGUI["useAgUiRuntime · experimental"]
     AGUI --> AGENT["HttpAgent → configured AG-UI endpoint (remote via /api/agent-proxy)"]
     ROOT --> A2A["useA2ARuntime · experimental"]
     A2A --> A2ASERVER["A2AClient → configured A2A server (remote via /api/agent-proxy)"]
 ```
 
-AI SDK and opencode ACP remain supported. Native opencode is **Supported for trusted-local use (opt-in)**, directly using the maintained adapter against a Basic-auth-protected loopback server. The contract covers one trusted user on one machine, exact configured app origin, and that user's projects/sessions sharing one trust scope. It does not cover remote/shared hosting, project ACLs, filesystem sandboxing, or arbitrary external clients. The upstream adapter API remains experimental; adapter `0.2.30` and SDK/server `1.18.35` are the tested native pair, not a promise about later releases.
+AI SDK and opencode ACP remain supported. The separate native OpenCode runtime was retired by [#119](https://github.com/tbrandenburg/agentilogue/issues/119); OpenCode is currently offered through ACP only.
 
-Real production-build verification covers native multi-turn/tools, approve/deny file effects, client-scoped Stop/late-reply protection, independent tabs/selections, official titles, and reload/password/history recovery without automatic resend. [#65](https://github.com/tbrandenburg/agentilogue/issues/65) traced false reconnects to the pinned adapter treating a lazy SDK subscription as connected. A small first-event/error bridge preserves the SDK transport and the runtime's signal-owned disposal; both restored tabs passed 2s/16s outage checks. This does not promise seamless recovery for every outage: reload/password re-entry remains the fallback. Incomplete history retains unknown outcome, and interrupted tools may remain unresolved. See [current known issues and verification](/docs/opencode-native-known-issues.md); original [#34 evidence](/docs/spikes/2026-10-opencode-local-boundary-issue-34.md) and [#37 investigation](/docs/spikes/issue-37-native-recovery.md) retain historical FAIL/NOT TESTED results.
+Historical native-runtime experiments and their verification remain in the dated spike reports; they are not current support guidance.
 
 The ACP browser adapter uses app-owned start/control requests and independently reconnectable observation encoded with maintained `assistant-stream` primitives; `AssistantTransport` is not a mandatory backend command queue.
 
-Our `Thread` and its assistant-ui runtime interface remain stable even when the native transport, runtime hook and server API differ.
+Our `Thread` and its assistant-ui runtime interface remain stable across the supported runtimes.
 
 ## Direct framework adapters
 
 AG-UI and A2A are implemented experimental browser lanes sharing the app-owned external connection dialog, validated profile storage and per-session in-memory credentials. Their clients and runtime lifecycles remain separate. Loopback endpoints are called directly; remote `http(s)` endpoints go through a small same-origin SSRF-guarded proxy (`/api/agent-proxy`, see [A2A](a2a.md)) that forwards the per-session bearer token without storing it. Both need backend authorization; A2A additionally checks the advertised 1.0 HTTP+JSON or JSON-RPC interface on the configured origin. No persisted credentials or conversation recovery is provided. Backend-specific browser and lifecycle acceptance is outstanding. See [AG-UI](ag-ui.md) and [A2A](a2a.md).
 
-Where a maintained upstream runtime fits, use its public adapter without converting native messages back through our provider-neutral run model. Examples include assistant-ui's `useOpenCodeRuntime`, `usePiRuntime`, `useAgUiRuntime` and `useA2ARuntime`. Upstream integrations may use `useExternalStoreRuntime` internally; that is their implementation detail, not a requirement to add our own `AgentProvider`.
+Where a maintained upstream runtime fits, use its public adapter without converting messages back through our provider-neutral run model. Upstream integrations may use `useExternalStoreRuntime` internally; that is their implementation detail, not a requirement to add our own `AgentProvider`.
 
-Use [ADR 0001](decisions/0001-agent-integration-lanes.md), including its dated support-scope addendum, to choose a lane. A native adapter must meet the deployment's authentication, ownership, cancellation, permission and recovery requirements. The [opencode spike](spikes/2026-10-opencode-integration-comparison.md) found that direct SDK/server access could enumerate sessions outside the disposable project. #33 remains **NO-GO for strict project isolation**; trusted-local support accepts that user's projects/sessions in a shared trust scope, not a security sandbox. #34 delivered the experimental milestone; closed #37/#38 added recovery guidance and validated model/agent selection. None establishes remote or multi-user production readiness.
+Use [ADR 0001](decisions/0001-agent-integration-lanes.md) to choose a lane. The native OpenCode spike reports are historical evidence, not setup or support instructions.
 
 ## Backend boundary
 
 For integrations that need AGENTILOGUE-owned process/session management, the canonical `AgentProvider` port in [`lib/agent/contracts/`](../lib/agent/contracts/) is our server-side contract. [`CONTRACTS.md`](CONTRACTS.md) defines its admission, snapshot-first observation, independently deliverable control, permission identity and truthful terminal-state rules.
 
-Those exported types are **authoritative for the provider-neutral lane**. They do not replace assistant-ui's public `AssistantRuntime`, or a maintained native runtime's own state/transport types. Keep native SDK types isolated to their adapter; workspace authorization and native subprocess lifetime stay outside the UI. The trusted-local native browser client holds only a user-entered Basic password in memory; it must never receive an app-owned privileged secret or persist that password.
+Those exported types are **authoritative for the provider-neutral lane**. They do not replace assistant-ui's public `AssistantRuntime`. Keep SDK types isolated to their adapter; workspace authorization and subprocess lifetime stay outside the UI.
 
 Do not add a generic `AgentService`, `AgentRegistry` or parallel event representation without a proven second implementation that needs one.
 
@@ -118,7 +116,7 @@ A user who only wants the AI SDK path should not need the agent-provider layer.
 
 ### Keep agent contracts UI-independent
 
-Within the provider-neutral backend lane, app-owned contract types remain independent of assistant-ui and native SDK types. Framework-native runtimes use their upstream contracts without a translation round trip through our models.
+Within the provider-neutral backend lane, app-owned contract types remain independent of assistant-ui and SDK types.
 
 ### Preserve native capabilities
 
@@ -140,7 +138,7 @@ Construct one configured backend provider directly. Add a small factory only if 
 
 The initial deep opencode proof is implemented through the official ACP SDK and AGENTILOGUE's provider-neutral lane. It exercises streaming, native tool updates, permissions, cancellation, session identity and truthful unknown outcomes. See [the provider contracts](CONTRACTS.md) for its precise invariants.
 
-The subsequent [issue #29 comparison](spikes/2026-10-opencode-integration-comparison.md) demonstrated assistant-ui's native opencode adapter with significantly less app-owned code but identified a cross-project session-list boundary and version mismatch. ACP remains supported alongside the trusted-local native opt-in. ADR 0001 scopes the latter to one trusted local user rather than equivalent per-project isolation; native lifecycle and compatibility claims require version-specific evidence, not a shared backend projection.
+The subsequent [issue #29 comparison](spikes/2026-10-opencode-integration-comparison.md) demonstrated assistant-ui's native opencode adapter and identified a cross-project session-list boundary and version mismatch. The native lane was later retired; OpenCode ACP remains the supported OpenCode integration.
 
 ## References and inspiration
 
@@ -160,7 +158,7 @@ Study how framework-specific state, tool calls, approvals, attachments, and acti
 
 ### opencode
 
-[opencode](https://github.com/anomalyco/opencode) is the first implemented native-agent integration and the subject of the [opencode native-versus-ACP spike](spikes/2026-10-opencode-integration-comparison.md). ACP and the opt-in trusted-local native lane are supported alternatives. Native product support does not imply upstream API stability or remote/shared production support.
+[opencode](https://github.com/anomalyco/opencode) is available through ACP. The [native-versus-ACP spike](spikes/2026-10-opencode-integration-comparison.md) is historical.
 
 ### Archon
 

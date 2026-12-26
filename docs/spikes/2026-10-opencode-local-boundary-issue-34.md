@@ -1,5 +1,7 @@
 # Issue #34: opencode local-browser boundary and adapter compatibility
 
+> **Historical only:** The native OpenCode implementation described here was retired by [#119](https://github.com/tbrandenburg/agentilogue/issues/119). This evidence is not current support guidance; OpenCode remains available through ACP.
+
 **Status:** Fresh production-build browser evidence on adapter `0.2.30` has **18 PASS, 1 FAIL, and 3 NOT TESTED checks (22 enumerated rows)**. **FAIL:** same-mount recovery after opencode restart stalled until reload; root cause remains unproven. Full-page reload/password re-entry recovered the same session safely, retained unknown outcome, and sent no duplicate prompt. Generated server titles matched official thread metadata/list-item titles and restored without the removed workaround. This is an off-by-default experimental trusted-local integration, not production readiness or seamless recovery. #34 remains production hardening; #33 remains **NO-GO for strict project isolation**. Older `0.2.29` evidence below remains historical. Basic auth is required; app-origin matching is defense-in-depth rather than authorization.
 
 ## Current PR #36 baseline and final browser evidence

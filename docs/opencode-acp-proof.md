@@ -33,4 +33,10 @@ bun run opencode:acp-proof /absolute/disposable/project 'Reply with exactly ACP_
 - ACP partial tool updates must be merged by `toolCallId`; updates may omit fields. Message chunks have a stable `messageId` in the observed text turn. Keep prompt cancellation confirmation distinct from the client's cancel dispatch.
 - The official client implements only `fs/read_text_file` and `fs/write_text_file` within the supplied proof directory, plus permission and session-update handlers. It advertises no terminal, elicitation, or extra filesystem capability.
 
-ACP remains adequate for the observed opencode prompt, permission, cancel, continuation, load, and resume flows. It does not report the final prompt outcome after an abrupt process/connection loss; represent that as unknown. If the server contract requires authoritative reconciliation after process loss, ACP alone is insufficient and a native opencode serve/API or SDK-backed state lookup would be needed. The server integration must preserve that unknown outcome and the distinction between observer detach and native cancellation.
+ACP remains adequate for the observed opencode prompt, permission, cancel, continuation, load, and resume flows. It does not report the final prompt outcome after an abrupt process/connection loss; represent that as unknown. Do not infer native OpenCode integration support from this limitation: the separate native lane was retired by [#119](https://github.com/tbrandenburg/agentilogue/issues/119).
+
+To verify the current UI selection and legacy-session behavior without sending a
+prompt, run `bun run build && bun run test:e2e:opencode-acp`. The browser proof
+starts a temporary local app on a checked-free port, confirms a fresh chat can
+select `opencode (ACP)`, and verifies an old native session mapping is ignored
+without an `/api/agent` request.

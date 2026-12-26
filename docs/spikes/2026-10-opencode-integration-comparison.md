@@ -2,6 +2,8 @@
 
 **Status:** Completed spike; recommendation below is proposed, not approved.
 
+> **Historical only:** The native OpenCode experiment described here was retired by [#119](https://github.com/tbrandenburg/agentilogue/issues/119). OpenCode is currently available through ACP; historical commands and results below are not current setup guidance.
+
 ## Objective and baseline
 
 Compare the existing ACP lane with the published assistant-ui opencode runtime on the same opencode installation, focusing on lifecycle, capability preservation, code ownership, and the trusted-local security boundary. This is a spike, not a production migration.

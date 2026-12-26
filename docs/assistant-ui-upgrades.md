@@ -1,5 +1,7 @@
 # assistant-ui upgrade baseline
 
+> **Retirement note (2026-12-26):** Historical native OpenCode adapter and SDK upgrade evidence below describes a retired integration ([#119](https://github.com/tbrandenburg/agentilogue/issues/119)); those packages are no longer dependencies and are not setup guidance.
+
 Copied-source drift is checked offline by `bun run assistant-ui:drift-check`.
 The machine-readable baseline in [assistant-ui-source.json](assistant-ui-source.json)
 tracks 21 verified copied registry components and support helpers, including `attachment.aui.tsx`,
@@ -37,16 +39,16 @@ The exact package baseline is `@assistant-ui/react@0.16.0`,
 `@assistant-ui/ai-sdk@0.0.26`, `@assistant-ui/react-markdown@0.14.31`, and
 `@assistant-ui/next@0.0.28`.
 
-The trusted-local native opencode lane separately pins the upstream experimental adapter
-`@assistant-ui/react-opencode@0.2.42` and `@opencode-ai/sdk@1.19.6`.
+The retired trusted-local native opencode lane historically pinned the upstream
+experimental adapter `@assistant-ui/react-opencode@0.2.42` and
+`@opencode-ai/sdk@1.19.6`. These packages are not current dependencies.
 Root overrides pin `@assistant-ui/core@0.3.46`, `@assistant-ui/store@0.3.26`,
 and `@assistant-ui/tap@0.9.29`; `assistant-stream` is pinned and overridden
 to one shared `0.3.65` version. The A2A and AG-UI adapters are
 `@assistant-ui/react-a2a@0.2.62` and `@assistant-ui/react-ag-ui@0.1.21`.
-The adapter upgrade removed the app's temporary title-request workaround and
-its dedicated tests. Browser evidence for `0.2.30` confirms generated server
-titles match official thread metadata/list-item titles and restore after reload,
-with zero summarize requests or native HTTP 400 responses observed.
+Historical adapter upgrade evidence for `0.2.30` confirmed generated server
+titles matched official thread metadata/list-item titles and restored after
+reload, with zero summarize requests or native HTTP 400 responses observed.
 The same-mount recovery failure and prior `0.2.29` evidence are retained in the
 [issue #34 report](spikes/2026-10-opencode-local-boundary-issue-34.md).
 `utils/href.ts` was refreshed from `@assistant-ui/react@0.15.44` (blob `da0010d3`, adds CSS background-image hardening); other copies remain at `0.15.40`.
@@ -62,10 +64,9 @@ modules; tool-group gains an active loader icon and grid layout; markdown-text
 and image get additional hardening). The app's composer, tool-group and
 session-control tests passed without adaptation. Earlier notes:
 The `0.15.38` refresh adds a stock `Indicator` slot, customizable reasoning and
-tool-group labels, and origin-aware remote media preloading. The existing
-native opencode adapter and SDK pins remain unchanged; the shared core upgrade
-still requires the version-specific browser acceptance checks below before
-claiming renewed native runtime compatibility.
+tool-group labels, and origin-aware remote media preloading. Historical native
+adapter and SDK pins were unchanged at that upgrade; this does not describe
+current dependencies or support.
 The earlier `0.15.37` release opens default tool groups while a call requires action and adds a
 descriptive model-selector accessible label; it also removes cursor styling in
 the image, media player, model selector and Thread copies.
@@ -101,9 +102,10 @@ blobs, and use those exact released sources rather than a moving deployment.
 ## Capability and acceptance boundaries
 
 Resume is stock checkpoint continuation, not a new application run mode.
-The pinned native opencode adapter and the application's ACP/AI SDK setup do
-not opt into `canResume`; cancelled or uncertain native outcomes therefore do
-not expose Resume. Native requests still use the existing guarded client.
+At the time of the historical native-runtime verification, neither that adapter
+nor the application's ACP/AI SDK setup opted into `canResume`; cancelled or
+uncertain native outcomes therefore did not expose Resume. The native adapter
+and guarded client have since been removed.
 The upstream external-store runtime requires explicit `canResume` plus
 `onResume`, and blocks continuation when the thread is disabled, running or
 loading. Its Resume policy is separate from `isSendDisabled`; a future adapter

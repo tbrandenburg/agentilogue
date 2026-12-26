@@ -1,5 +1,7 @@
 # ADR 0002: Keep the official ACP SDK foundation
 
+> Historical browser evidence below includes checks of the native OpenCode integration retired by [#119](https://github.com/tbrandenburg/agentilogue/issues/119). Those checks and their removed test commands are not current support guidance; OpenCode remains available through ACP.
+
 **Decision: KEEP `@agentclientprotocol/sdk@1.7.0` (ACP v1).** Evaluated published `acpx@0.21.0`. [Issue #59](https://github.com/tbrandenburg/agentilogue/issues/59)'s foundation decision unblocks [#60](https://github.com/tbrandenburg/agentilogue/issues/60); it does not certify untested acceptance scenarios. No provider factory, backend changes, or dependency migration is needed for KEEP.
 
 ## Bounded comparison

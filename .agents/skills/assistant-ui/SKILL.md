@@ -21,7 +21,7 @@ React library for AI chat interfaces: unstyled primitives, a styled elements cat
 |----------|-----------|
 | Chat UI in an afternoon | `npx assistant-ui@latest create`, then the `thread` element |
 | Full control over markup | Primitives (`ThreadPrimitive`, `ComposerPrimitive`, `MessagePrimitive`) |
-| Existing AI backend | A runtime adapter (AI SDK, LangGraph, LangChain, ADK, A2A, AG-UI, Eve, opencode) or `useLocalRuntime` |
+| Existing AI backend | A runtime adapter (AI SDK, LangGraph, LangChain, ADK, A2A, AG-UI, Eve) or `useLocalRuntime` |
 | Tools with UI | `"use generative"` toolkits, tool UI, generative UI |
 | Multi-thread apps | Thread list elements plus Assistant Cloud or your own adapter |
 | Copilots in an app | Instructions, context, visible components, interactables |
@@ -48,7 +48,7 @@ React library for AI chat interfaces: unstyled primitives, a styled elements cat
                             │
 ┌───────────────────────────▼──────────────────────────────────┐
 │  Adapters and backends: AI SDK · LangGraph · LangChain · ADK │
-│  A2A · AG-UI · Eve · opencode · custom · Assistant Cloud     │
+│  A2A · AG-UI · Eve · custom · Assistant Cloud                │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -64,7 +64,6 @@ Vercel AI SDK?
    ├─ A2A protocol → useA2ARuntime (@assistant-ui/react-a2a)
    ├─ AG-UI protocol → useAgUiRuntime (@assistant-ui/react-ag-ui)
    ├─ Eve agents → useEveAgentRuntime (@assistant-ui/eve)
-   ├─ opencode → useOpenCodeRuntime (@assistant-ui/react-opencode)
    ├─ Claude Managed Agents → useExternalStoreRuntime + useRemoteThreadListRuntime
    ├─ State already in Redux/Zustand/your store → useExternalStoreRuntime
    ├─ Custom endpoint speaking Assistant Transport → useAssistantTransportRuntime

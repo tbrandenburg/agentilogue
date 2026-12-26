@@ -92,7 +92,6 @@ export function ExternalAgentThread(
         hasOpenAIKey={props.hasOpenAIKey}
         hasOpenCodeApi={props.hasOpenCodeApi}
         hasCodexApi={props.hasCodexApi}
-        hasOpenCodeNative={props.nativeOpenCode.enabled}
         onChange={props.onUpdate}
         providerControls={
           outcomeUnknown ? (

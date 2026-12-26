@@ -1,5 +1,7 @@
 # #38 — Native model and agent selection
 
+> **Historical only:** The native OpenCode selection feature described here was retired by [#119](https://github.com/tbrandenburg/agentilogue/issues/119). This report is not current setup guidance; OpenCode remains available through ACP.
+
 ## Decision and pinned evidence
 
 Use the existing authenticated browser SDK client and upstream runtime. Installed

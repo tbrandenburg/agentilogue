@@ -6,16 +6,14 @@ import { type ReactNode } from "react";
 import { runTargets, type RunTargetId } from "@/lib/run-target";
 import { useAuiState } from "@assistant-ui/react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import type { NativeSelection } from "@/lib/native-selection";
 import { AgentConnectionsDialog, useExternalConnections } from "@/components/agent-connections";
 import { protocolLabel } from "@/lib/agent-connection";
 
-export type SessionControlsConfig = NativeSelection & {
+export type SessionControlsConfig = {
   projectName: string;
   openCodeProjectName: string;
   runTarget: RunTargetId | null;
   model?: string;
-  nativeSessionId?: string;
   codexProjectName?: string;
   connectionId?: string;
 };
@@ -24,8 +22,6 @@ type Props = {
   hasOpenAIKey: boolean;
   hasOpenCodeApi: boolean;
   hasCodexApi?: boolean;
-  hasOpenCodeNative?: boolean;
-  nativeOpenCodeReason?: string;
   providerControls?: ReactNode;
   onChange: (patch: Partial<SessionControlsConfig>) => void;
 };
@@ -123,19 +119,15 @@ export function SessionControls({
   hasOpenAIKey,
   hasOpenCodeApi,
   hasCodexApi,
-  hasOpenCodeNative,
-  nativeOpenCodeReason,
   providerControls,
   onChange,
 }: Props) {
   const hasMessages = useAuiState((state) => state.thread.messages.length > 0);
   const isRunning = useAuiState((state) => state.thread.isRunning);
   const external = useExternalConnections();
-  const locked = hasMessages || isRunning || Boolean(config.nativeSessionId);
-  const isNative = config.runTarget === "opencode:native";
-  const nativeLocked = hasMessages || Boolean(config.nativeSessionId);
+  const locked = hasMessages || isRunning;
   const projectName =
-    config.runTarget === "opencode:cli" || config.runTarget === "opencode:native"
+    config.runTarget === "opencode:cli"
       ? config.openCodeProjectName
       : config.runTarget === "codex:cli"
         ? (config.codexProjectName ?? "project")
@@ -151,13 +143,11 @@ export function SessionControls({
         value={
           config.connectionId ? `external:${config.connectionId}` : (config.runTarget ?? "none")
         }
-        disabled={locked || (isNative && nativeLocked)}
+        disabled={locked}
         hint={
-          hasOpenCodeNative === false && nativeOpenCodeReason
-            ? `opencode · Native unavailable: ${nativeOpenCodeReason}`
-            : !hasCodexApi
-              ? "codex requires trusted-local server configuration, a pinned executable and a server-owned API key."
-              : undefined
+          !hasCodexApi
+            ? "codex requires trusted-local server configuration, a pinned executable and a server-owned API key."
+            : undefined
         }
         formatValue={(value) =>
           value.startsWith("external:")
@@ -181,8 +171,6 @@ export function SessionControls({
                 : (value as RunTargetId),
             connectionId: connection?.id,
             model: undefined,
-            nativeModel: undefined,
-            nativeAgent: undefined,
           });
         }}
       >
@@ -212,11 +200,9 @@ export function SessionControls({
                 ? !hasOpenAIKey
                 : runTarget.id === "opencode:cli"
                   ? !hasOpenCodeApi
-                  : runTarget.id === "opencode:native"
-                    ? !hasOpenCodeNative
-                    : runTarget.id === "codex:cli"
-                      ? !hasCodexApi
-                      : true
+                  : runTarget.id === "codex:cli"
+                    ? !hasCodexApi
+                    : true
             }
           >
             {runTarget.label}
