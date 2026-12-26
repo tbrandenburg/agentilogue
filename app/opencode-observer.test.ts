@@ -111,6 +111,7 @@ describe("opencode observer reconnect", () => {
         tools: [],
         parts: [],
         pendingPermissions: [],
+        configOptions: [],
       },
     });
   });

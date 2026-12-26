@@ -34,6 +34,7 @@
     "pretest": "node scripts/check-runtimes.cjs",
     "test": "bun test ./app ./lib ./scripts ./tests --pass-with-no-tests",
     "test:e2e:heym": "node tests/e2e/a2a-heym.mjs",
+    "test:e2e:external-agent-origin": "node tests/e2e/external-agent-origin.mjs",
     "test:e2e:opencode-acp": "node tests/e2e/opencode-acp-selection.mjs",
     "test:e2e:a2a-tools": "node tests/e2e/a2a-tool-cards.mjs",
     "test:e2e:a2a-stream": "node tests/e2e/a2a-jsonrpc-stream.mjs",

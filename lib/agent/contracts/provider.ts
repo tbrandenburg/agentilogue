@@ -23,6 +23,7 @@ export interface StartRunRequest {
   /** Explicit, validated selection only. Omission uses defined session policy. */
   readonly model?: string;
   readonly agent?: string;
+  readonly configOptions?: Readonly<Record<string, string | boolean>>;
 }
 
 export interface RunAdmission {

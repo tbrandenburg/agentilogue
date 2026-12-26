@@ -150,10 +150,12 @@ export function createAgentProxyHandler(
   allow: (address: string) => boolean = isPublicAddress,
   ca?: string,
   limits = { responseBytes: MAX_RESPONSE, deadlineMs: DEADLINE, concurrent: MAX_ACTIVE },
+  trustedExternalOrigin = process.env.AGENT_TRUSTED_APP_ORIGIN,
 ) {
   let active = 0;
   return async function proxy(request: Request): Promise<Response> {
-    if (!isTrustedLocalRequest(request, false)) return reply("Untrusted agent request", 403);
+    if (!isTrustedLocalRequest(request, false, trustedExternalOrigin))
+      return reply("Untrusted agent request", 403);
     const dest = request.headers.get("sec-fetch-dest") ?? "";
     if (NAVIGATION.includes(dest) || request.headers.get("sec-fetch-mode") === "navigate")
       return reply("Navigation to agent responses is not allowed", 403);

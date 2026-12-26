@@ -168,14 +168,26 @@ describe("provider-local session controls render state", () => {
     assert.throws(() => renderToStaticMarkup(controls), /AssistantRuntimeProvider|AuiProvider/);
   });
 
-  it("shows no provider selectors for ACP while session config selection is unimplemented", () => {
-    const html = renderControls({ runTarget: "opencode:cli" });
-
+  it("shows only explicitly supplied ACP config options and no fabricated agent selector", () => {
+    const configControl = (label: string, value: string) =>
+      createElement(Picker, {
+        key: label,
+        label,
+        value,
+        formatValue: (selected) => selected,
+        onValueChange: () => {},
+        children: createElement(Option, { value, children: value }),
+      });
+    const html = renderControls({
+      runTarget: "opencode:cli",
+      providerControls: [configControl("Model", "model-2"), configControl("Session Mode", "code")],
+    });
     assert.match(html, /Run with/);
     assert.match(html, /opencode \(ACP\)/);
     assert.doesNotMatch(html, /opencode · Native|useOpenCodeRuntime/);
     assert.doesNotMatch(html, /aria-label="Agent"/);
-    assert.doesNotMatch(html, /aria-label="Model"/);
+    assert.match(html, /aria-label="Model"/);
+    assert.match(html, /aria-label="Session Mode"/);
   });
 
   it("keeps Run with available for management while an existing conversation is locked", () => {

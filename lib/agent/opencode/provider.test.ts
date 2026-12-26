@@ -408,7 +408,7 @@ describe("OpenCodeProvider admission and observation", () => {
     };
     await assert.rejects(
       provider.start({ ...request, model: "unproven" }),
-      /overrides are disabled/,
+      /overrides are unsupported/,
     );
     await provider.start(request);
     await assert.rejects(provider.start(request), /already exists/);
