@@ -107,7 +107,7 @@
       "path": "components/assistant-ui/elements/thread.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
       "upstreamBlob": "24df040167d16f0ad3ddc5a52d68bff068550703",
-      "formattedSha256": "926e5f57801a0ef8aa9024ff59dae14e6ea4e6c582870a4d6f88d86f9e8dfbbb",
+      "formattedSha256": "39a2948f999fcdcff13154f2f841ee5968f3508f124478caef553589aed47226",
       "approvedPatches": [
         {
           "name": "External agent content slots",
@@ -118,6 +118,11 @@
           "name": "Quiet overflow scrollbar",
           "reason": "Only show the conversation scrollbar when content overflows, and reveal a subdued native scrollbar on hover or shortly after scrolling.",
           "introducedBy": "user-requested scrollbar UX"
+        },
+        {
+          "name": "Remove app-rendered welcome suggestions",
+          "reason": "Issue #126 removes the Thread suggestions UI because configured welcome prompts are not an automatic surface of the pinned runtime; keep the upstream suggestion primitives unchanged.",
+          "introducedBy": "issue #126"
         }
       ]
     },
