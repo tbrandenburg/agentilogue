@@ -107,12 +107,17 @@
       "path": "components/assistant-ui/elements/thread.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
       "upstreamBlob": "24df040167d16f0ad3ddc5a52d68bff068550703",
-      "formattedSha256": "f9f0019d947af78bd3e14421c18f6e14ddca753278aa25cebf664bae0878cfd7",
+      "formattedSha256": "926e5f57801a0ef8aa9024ff59dae14e6ea4e6c582870a4d6f88d86f9e8dfbbb",
       "approvedPatches": [
         {
           "name": "External agent content slots",
           "reason": "Allow external-agent text and media to use an explicit-navigation policy without changing trusted local or AI SDK rendering.",
           "introducedBy": "bfa6d9a8bed1909ce6836d50b6097e9a4cfbaf39"
+        },
+        {
+          "name": "Quiet overflow scrollbar",
+          "reason": "Only show the conversation scrollbar when content overflows, and reveal a subdued native scrollbar on hover or shortly after scrolling.",
+          "introducedBy": "user-requested scrollbar UX"
         }
       ]
     },
