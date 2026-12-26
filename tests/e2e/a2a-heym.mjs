@@ -183,10 +183,11 @@ try {
   });
 
   await page.goto(app);
-  const agents = page.getByRole("button", { name: "Agents", exact: true });
-  await expect(agents).toBeVisible();
   await screenshot("00a-startup");
-  await agents.click();
+  const runWith = page.getByRole("combobox", { name: "Run with", exact: true });
+  await expect(runWith).toBeEnabled();
+  await runWith.click();
+  await page.getByRole("option", { name: "Manage External Agents…", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toHaveAccessibleName("External agents");
   await expect(dialog.getByText("No external agents yet")).toBeVisible();
@@ -208,6 +209,9 @@ try {
   await expect(dialog).toBeHidden();
   await page.getByRole("combobox", { name: "Run with", exact: true }).click();
   const heym = page.getByRole("option", { name: "Heym E2E · A2A", exact: true });
+  await expect(
+    page.getByRole("option", { name: "Manage External Agents…", exact: true }),
+  ).toBeVisible();
   await expect(heym).toBeVisible();
   await expect(page.getByRole("group", { name: "External agents" })).toBeVisible();
   const popup = page.getByRole("listbox");

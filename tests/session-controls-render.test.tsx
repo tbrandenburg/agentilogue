@@ -108,6 +108,52 @@ describe("provider-local session controls render state", () => {
     }
   });
 
+  it("keeps supported targets, labels ACP consistently, and removes placeholders and the project label", () => {
+    const html = renderControls({ runTarget: "codex:cli", hasOpenAIKey: false });
+
+    assert.match(html, /codex \(ACP\)/);
+    assert.doesNotMatch(html, />pi</);
+    assert.doesNotMatch(html, /claude code|github copilot/);
+    assert.doesNotMatch(html, /Project ·/);
+    assert.match(html, /flex-wrap/);
+    assert.match(html, /sm:flex-nowrap/);
+  });
+
+  it("defines the empty target state without a None option", () => {
+    function Inspect() {
+      const tree = SessionControls({
+        config: {
+          projectName: "test-project",
+          openCodeProjectName: "test-project",
+          runTarget: null,
+        },
+        hasOpenAIKey: false,
+        hasOpenCodeApi: false,
+        hasCodexApi: false,
+        onChange: () => {},
+      });
+      const picker = Children.toArray(tree.props.children).find(
+        (child) => isValidElement(child) && child.type === Picker,
+      );
+      assert.ok(isValidElement<Parameters<typeof Picker>[0]>(picker));
+      assert.equal(picker.props.value, "");
+      assert.equal(picker.props.disabled, true);
+      assert.equal(picker.props.formatValue(""), "No agents available");
+      assert.doesNotMatch(renderToStaticMarkup(tree), />None</);
+      return tree;
+    }
+
+    function Harness() {
+      const runtime = useExternalStoreRuntime<ThreadMessageLike>({
+        messages: [],
+        convertMessage: (message) => message,
+        onNew: async () => {},
+      });
+      return createElement(AssistantRuntimeProvider, { runtime }, createElement(Inspect));
+    }
+    assert.match(renderToStaticMarkup(createElement(Harness)), /No agents available/);
+  });
+
   it("requires an assistant runtime around provider-specific controls", () => {
     const controls = createElement(AiSdkSessionControls, {
       config: {
@@ -122,7 +168,7 @@ describe("provider-local session controls render state", () => {
     assert.throws(() => renderToStaticMarkup(controls), /AssistantRuntimeProvider|AuiProvider/);
   });
 
-  it("shows no provider selectors for ACP, which has no model or agent selection API", () => {
+  it("shows no provider selectors for ACP while session config selection is unimplemented", () => {
     const html = renderControls({ runTarget: "opencode:cli" });
 
     assert.match(html, /Run with/);

@@ -84,6 +84,12 @@ function renderThread(
 }
 
 describe("released composer slot structure", () => {
+  it("does not render welcome prompt suggestions on an empty thread", async () => {
+    const html = renderThread();
+    assert.equal((await elements(html, ".aui-thread-welcome-suggestions")).length, 0);
+    assert.equal((await elements(html, ".aui-thread-welcome-suggestion")).length, 0);
+  });
+
   it("keeps stock no-slot markup without an accessory wrapper", async () => {
     const html = renderThread();
     assert.equal((await elements(html, ".aui-composer-action-start")).length, 0);
@@ -111,6 +117,7 @@ describe("released composer slot structure", () => {
         (await elements(html, '.aui-composer-action-start > div [aria-label="Run with"]')).length,
         1,
       );
+      assert.doesNotMatch(html, /Project ·/);
       const action = isRunning ? ".aui-composer-cancel" : ".aui-composer-send";
       assert.equal(
         (await elements(html, `.aui-composer-action-wrapper > div > ${action}`)).length,

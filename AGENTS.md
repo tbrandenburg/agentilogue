@@ -87,6 +87,7 @@ See [ADR 0001](docs/decisions/0001-agent-integration-lanes.md) for the accepted 
 
 ## Lessons Learned
 
+- 2026-12-26: Pitfall: Empty-state picker gating hid add/manage actions when no targets were configured. Prevention: Keep management available independently of selection availability; verify the fresh-install empty state in a real browser.
 - 2026-12-20: Pitfall: A fresh worktree reused stale `node_modules`, so a subagent reported typecheck errors in untouched files. Prevention rule/countermeasure: run `bun install --frozen-lockfile` in every new worktree before validating; re-run failing gates in the coordinator before accepting a subagent's claim.
 - 2026-12-11: Pitfall: `next dev` rewrites tracked `AGENTS.md` and a Node-version `pretest` guard blocks `bun run test`. Prevention rule/countermeasure: run `git checkout -- AGENTS.md` after dev-server runs (before adding lessons), and run `bun test ...` directly when the guard fails.
 - 2026-11-10: Pitfall: Sampling a child before exec misidentified its environment. Prevention: Verify the executable identity before asserting subprocess isolation.

@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  AssistantRuntimeProvider,
-  AuiConfig,
-  Suggestions,
-  useAui,
-  useAuiState,
-} from "@assistant-ui/react";
+import { AssistantRuntimeProvider, useAui, useAuiState } from "@assistant-ui/react";
 import { Tabs } from "@base-ui/react/tabs";
 import { AssistantChatTransport, useChatRuntime } from "@assistant-ui/ai-sdk";
 import { lastAssistantMessageIsCompleteWithToolCalls } from "ai";
@@ -239,10 +233,7 @@ const AiSdkSessionRuntime = ({
   });
 
   return (
-    <AssistantRuntimeProvider
-      runtime={runtime}
-      config={AuiConfig({ suggestions: Suggestions(["What can you help me with?"]) })}
-    >
+    <AssistantRuntimeProvider runtime={runtime}>
       <ModelContextBridge model={session.model} />
       <RunningStateReporter onRunningChange={reportRunning} />
       <SessionControlsProvider

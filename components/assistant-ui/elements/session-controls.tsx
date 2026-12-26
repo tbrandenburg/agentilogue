@@ -2,7 +2,7 @@
 
 import { Select } from "@base-ui/react/select";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { type ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { runTargets, type RunTargetId } from "@/lib/run-target";
 import { useAuiState } from "@assistant-ui/react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -126,24 +126,39 @@ export function SessionControls({
   const isRunning = useAuiState((state) => state.thread.isRunning);
   const external = useExternalConnections();
   const locked = hasMessages || isRunning;
-  const projectName =
-    config.runTarget === "opencode:cli"
-      ? config.openCodeProjectName
-      : config.runTarget === "codex:cli"
-        ? (config.codexProjectName ?? "project")
-        : config.projectName;
+  const [manageAgentsOpen, setManageAgentsOpen] = useState(false);
+  const availableTargets = runTargets.filter((target) =>
+    target.id === "openai:vercel-ai"
+      ? hasOpenAIKey
+      : target.id === "opencode:cli"
+        ? hasOpenCodeApi
+        : target.id === "codex:cli"
+          ? hasCodexApi
+          : false,
+  );
+  const selectedRunTarget =
+    config.runTarget && runTargets.some((target) => target.id === config.runTarget)
+      ? config.runTarget
+      : availableTargets[0]?.id;
+  const selectedExternal = config.connectionId
+    ? external?.connections.find((connection) => connection.id === config.connectionId)
+    : undefined;
+  const selectedValue = selectedExternal
+    ? `external:${selectedExternal.id}`
+    : (selectedRunTarget ?? "");
+  const hasAvailableTarget = Boolean(selectedExternal || selectedRunTarget);
+  useEffect(() => {
+    if (!locked && !config.runTarget && !config.connectionId && selectedRunTarget) {
+      onChange({ runTarget: selectedRunTarget });
+    }
+  }, [config.connectionId, config.runTarget, locked, onChange, selectedRunTarget]);
 
   return (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-1">
-      <span className="max-w-40 truncate px-1.5 py-1 text-xs text-muted-foreground">
-        Project · {projectName}
-      </span>
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-1 sm:flex-nowrap">
       <Picker
         label="Run with"
-        value={
-          config.connectionId ? `external:${config.connectionId}` : (config.runTarget ?? "none")
-        }
-        disabled={locked}
+        value={selectedValue}
+        disabled={locked || (!hasAvailableTarget && !external?.available)}
         hint={
           !hasCodexApi
             ? "codex requires trusted-local server configuration, a pinned executable and a server-owned API key."
@@ -153,29 +168,30 @@ export function SessionControls({
           value.startsWith("external:")
             ? (external?.connections.find((connection) => `external:${connection.id}` === value)
                 ?.name ?? "External agent")
-            : value === "none"
-              ? "None"
+            : value === ""
+              ? "No agents available"
               : (runTargets.find((runTarget) => runTarget.id === value)?.label ?? value)
         }
         onValueChange={(value) => {
           if (locked) return;
           const connection = external?.connections.find((item) => `external:${item.id}` === value);
+          if (value === "manage-external-agents") {
+            setManageAgentsOpen(true);
+            return;
+          }
           if (value.startsWith("external:") && !connection) return;
           onChange({
             runTarget: connection
               ? connection.protocol === "a2a"
                 ? "a2a:http"
                 : "ag-ui:http"
-              : value === "none"
-                ? null
-                : (value as RunTargetId),
+              : (value as RunTargetId),
             connectionId: connection?.id,
             model: undefined,
           });
         }}
       >
-        <Option value="none">None</Option>
-        {external && external.connections.length > 0 && (
+        {external?.available && (
           <Select.Group className="my-1 border-y py-1">
             <Select.GroupLabel className="px-2.5 py-1 text-xs font-medium text-foreground/80">
               External agents
@@ -189,27 +205,22 @@ export function SessionControls({
                 {connection.name} · {protocolLabel(connection.protocol)}
               </Option>
             ))}
+            <Option value="manage-external-agents">Manage External Agents…</Option>
           </Select.Group>
         )}
         {runTargets.map((runTarget) => (
           <Option
             key={runTarget.id}
             value={runTarget.id}
-            disabled={
-              runTarget.id === "openai:vercel-ai"
-                ? !hasOpenAIKey
-                : runTarget.id === "opencode:cli"
-                  ? !hasOpenCodeApi
-                  : runTarget.id === "codex:cli"
-                    ? !hasCodexApi
-                    : true
-            }
+            disabled={!availableTargets.some((target) => target.id === runTarget.id)}
           >
             {runTarget.label}
           </Option>
         ))}
       </Picker>
-      {external?.available && !locked && <AgentConnectionsDialog />}
+      {external?.available && !locked && (
+        <AgentConnectionsDialog open={manageAgentsOpen} onOpenChange={setManageAgentsOpen} />
+      )}
       {providerControls}
     </div>
   );
