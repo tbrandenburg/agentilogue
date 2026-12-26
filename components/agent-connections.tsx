@@ -83,28 +83,41 @@ const fieldClass = "grid min-w-0 gap-1.5 text-sm font-medium";
 const selectClass =
   "h-10 w-full appearance-none rounded-lg border border-input bg-background px-3 pr-9 text-sm font-normal outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
-export function AgentConnectionsDialog() {
+export function AgentConnectionsDialog({
+  open,
+  onOpenChange,
+}: {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+} = {}) {
   const external = useExternalConnections();
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
   const [draft, setDraft] = useState<AgentConnection>();
   const [error, setError] = useState("");
   if (!external?.available) return null;
   const editing = draft && external.connections.some((item) => item.id === draft.id);
+  const dialogOpen = open ?? internalOpen;
+  const setDialogOpen = (value: boolean) => {
+    setInternalOpen(value);
+    onOpenChange?.(value);
+  };
   const reset = () => {
     setDraft(undefined);
     setError("");
   };
   return (
     <Dialog
-      open={open}
+      open={dialogOpen}
       onOpenChange={(value) => {
-        setOpen(value);
+        setDialogOpen(value);
         reset();
       }}
     >
-      <DialogTrigger render={<Button type="button" variant="ghost" size="sm" />}>
-        Agents
-      </DialogTrigger>
+      {open === undefined && (
+        <DialogTrigger render={<Button type="button" variant="ghost" size="sm" />}>
+          Agents
+        </DialogTrigger>
+      )}
       <DialogContent className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto p-6 sm:max-w-[30rem]">
         <DialogHeader className="gap-1.5 pr-6">
           <DialogTitle className="text-lg font-semibold">

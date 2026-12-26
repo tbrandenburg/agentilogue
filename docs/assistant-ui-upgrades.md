@@ -126,13 +126,10 @@ For each listed file, the manifest records the upstream path/blob and the
 formatted local digest. A digest mismatch reports the local path, expected and
 actual digests, upstream provenance, and approved patches.
 
-The welcome-suggestion condition now matches the pinned registry source: it
-checks only for a new chat with an empty composer. The former local
-`s.composer.canSend` guard hid suggestions when an otherwise-ready composer was
-empty. Send-enabled suggestions now rely on the core runtime send policy,
-including `isSendDisabled`, enforced by assistant-ui's suggestion trigger
-([upstream fix #8941](https://github.com/assistant-ui/assistant-ui/pull/8941),
-included in the `@assistant-ui/core@0.3.25` line and retained in `0.3.33`).
+Issue #126 removes the project-configured welcome prompt and its explicit
+`ThreadPrimitive.Suggestions` rendering. assistant-ui provides the suggestion
+primitives and runtime API, but the welcome prompt was not an automatic surface
+of the pinned runtime.
 
 Session tabs, running-state reporting, the SessionControls provider/slot,
 ModelContextBridge, model catalog/validation, and RunTarget policy are
