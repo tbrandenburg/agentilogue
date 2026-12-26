@@ -85,11 +85,11 @@ Set server variables in the checkout's `.env.local` or export them in your shell
 Install and authenticate the opencode CLI separately, then configure:
 
 ```env
-AGENT_API_ENABLED=1
+OPENCODE_ACP_ENABLED=1
 AGENT_TRUSTED_LOCAL=1
-OPENCODE_CWD=/absolute/path/to/project
+OPENCODE_ACP_CWD=/absolute/path/to/project
 # Optional; defaults to opencode on PATH.
-# OPENCODE_EXECUTABLE=/absolute/path/to/opencode
+# OPENCODE_ACP_EXECUTABLE=/absolute/path/to/opencode
 ```
 
 Select **opencode** under **Run with** after restarting. Read the [ACP API behavior and security limits](docs/opencode-agent-api.md) before enabling.

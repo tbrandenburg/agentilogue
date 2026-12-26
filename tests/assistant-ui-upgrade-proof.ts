@@ -107,10 +107,10 @@ const env = {
   OPENCODE_NATIVE_ENABLED: "1",
   OPENCODE_NATIVE_URL: server,
   OPENCODE_NATIVE_APP_ORIGIN: app,
-  AGENT_API_ENABLED: "1",
+  OPENCODE_ACP_ENABLED: "1",
   AGENT_TRUSTED_LOCAL: "1",
-  OPENCODE_CWD: project,
-  OPENCODE_EXECUTABLE: binary,
+  OPENCODE_ACP_CWD: project,
+  OPENCODE_ACP_EXECUTABLE: binary,
 };
 const client = createOpencodeClient({
   baseUrl: server,
