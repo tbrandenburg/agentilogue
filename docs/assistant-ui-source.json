@@ -2,7 +2,7 @@
   "formatter": "oxfmt@0.68.0",
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
-    "commit": "49576871e4c83e55296ea9513da8532d8b50f76b"
+    "commit": "de4584cd326dca5c022242d576d6ef37cf5aafa9"
   },
   "files": [
     {
@@ -106,8 +106,8 @@
     {
       "path": "components/assistant-ui/elements/thread.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
-      "upstreamBlob": "053789a41492f8fa6513a5f0b42d90023e834c33",
-      "formattedSha256": "a44d92a968c6e981946ac80115fcbdd2494b0304052fe1260844c368d0af9436",
+      "upstreamBlob": "24df040167d16f0ad3ddc5a52d68bff068550703",
+      "formattedSha256": "f9f0019d947af78bd3e14421c18f6e14ddca753278aa25cebf664bae0878cfd7",
       "approvedPatches": [
         {
           "name": "External agent content slots",
@@ -119,8 +119,8 @@
     {
       "path": "components/assistant-ui/elements/tool-fallback.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-fallback.aui.tsx",
-      "upstreamBlob": "1cd12fce0364dbef55774be2a268244367448ba5",
-      "formattedSha256": "cf8880abbbc35a921d8e42d88aa7f55326698062bfccd2d1b35af6ff32c8aed0",
+      "upstreamBlob": "ba2fcec9603e7e06da0e08b78327dbbff7ca7e80",
+      "formattedSha256": "c3101f7c84942a42500662bcda5051cbe8448a80d7b1fe8fb6c05bfacc2b5cf3",
       "approvedPatches": []
     },
     {

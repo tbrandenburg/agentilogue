@@ -68,7 +68,7 @@ for (const phase of [
         phase === "before-first-event dispose"
           ? []
           : phase === "reconnected dispose"
-            ? ["server.connected", "stream.reconnected"]
+            ? ["server.connected", "stream.reconnected", "server.connected"]
             : ["server.connected"],
       );
     } finally {
