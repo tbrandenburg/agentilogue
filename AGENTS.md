@@ -94,3 +94,13 @@ See [ADR 0001](docs/decisions/0001-agent-integration-lanes.md) for the accepted 
 - 2026-10-07: Pitfall: Workspace `node_modules` lagged the lockfile, so source inspection used an older assistant-ui release than the reported baseline. Prevention: Install the frozen lockfile in an isolated worktree and verify actual package versions before researching version-specific behavior.
 - 2026-10-10: Pitfall: An interrupted delegated spike left task-owned servers running and untracked prototype files. Prevention: Inspect worktree status, exact PIDs, and listening ports immediately after interruption; preserve useful artifacts and stop only task-owned processes before restarting.
 - 2026-10-13: Pitfall: Duplicated the repository prefix when forming worktree paths, causing tool calls to be rejected. Prevention: Verify `git rev-parse --show-toplevel` once, then use paths relative to the chosen `workdir`; never concatenate the repository root twice.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
