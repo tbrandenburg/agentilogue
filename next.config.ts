@@ -1,8 +1,13 @@
 import { withAui } from "@assistant-ui/next";
 import type { NextConfig } from "next";
 
+const allowedDevOrigins = (process.env.AGENTILOGUE_ALLOWED_DEV_ORIGINS ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter((origin) => origin.length > 0);
+
 const nextConfig: NextConfig = {
-  allowedDevOrigins: ["**.ngrok-free.dev", "**.ngrok.io", "**.ngrok.app", "**.org"],
+  allowedDevOrigins,
 };
 
 export default withAui(nextConfig);
