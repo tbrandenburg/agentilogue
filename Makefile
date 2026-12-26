@@ -1,9 +1,12 @@
-.PHONY: run format lint audit test build release publish assistant-ui-upstream-check e2e-heym
+.PHONY: run stop format lint audit test build release publish assistant-ui-upstream-check e2e-heym
 
 PORT ?= 8020
 
 run:
 	bun run dev -- --port $(PORT)
+
+stop:
+	fuser -k $(PORT)/tcp
 
 format:
 	bun run format
