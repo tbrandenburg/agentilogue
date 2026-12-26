@@ -43,6 +43,10 @@ export const isTrustedLocalRequest = (
     )
       return false;
 
+    const isLoopbackHost = /^localhost(?::\d+)?$|^127\.0\.0\.1(?::\d+)?$/i.test(host);
+    if (isLoopbackHost && url.protocol === "http:" && source === `http://${host.toLowerCase()}`)
+      return true;
+
     if (trustedExternalOrigin !== undefined) {
       const configured = new URL(trustedExternalOrigin);
       if (
@@ -67,7 +71,7 @@ export const isTrustedLocalRequest = (
       return true;
     }
 
-    if (!/^localhost(?::\d+)?$|^127\.0\.0\.1(?::\d+)?$/i.test(host)) return false;
+    if (!isLoopbackHost) return false;
     return url.protocol === "http:" && source === `http://${host.toLowerCase()}`;
   } catch {
     return false;

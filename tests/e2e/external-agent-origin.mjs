@@ -138,7 +138,12 @@ try {
     headless: true,
     args: [`--host-resolver-rules=MAP ${host} 127.0.0.1`],
   });
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 393, height: 852 },
+    isMobile: true,
+    hasTouch: true,
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
   const errors = [];
@@ -165,6 +170,9 @@ try {
   const picker = page.getByRole("combobox", { name: "Run with", exact: true });
   await expect(picker).toBeEnabled();
   await picker.click();
+  await expect(
+    page.getByRole("option", { name: "Manage External Agents…", exact: true }),
+  ).toBeVisible();
   await page.getByRole("option", { name: "Manage External Agents…", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toHaveAccessibleName("External agents");

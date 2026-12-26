@@ -223,6 +223,20 @@ try {
         timeout: 120_000,
       });
 
+      if (!optionLabel) {
+        assert.equal(starts.length, 1);
+        assert.equal(await page.getByRole("combobox", { name: "Model" }).count(), 0);
+        console.log(
+          JSON.stringify({
+            origin,
+            provider: name,
+            initialPrompt: "agent-confirmed",
+            continuation: "not advertised by this ACP executable (session/load unavailable)",
+          }),
+        );
+        return;
+      }
+
       const config = page.getByRole("combobox", { name: optionLabel });
       await expect(config).toBeVisible();
       await config.click();
@@ -355,7 +369,7 @@ try {
   }
 
   await verifyProvider("opencode", "Effort", "opencode (ACP)", "/api/agent");
-  if (codexConfigured) await verifyProvider("codex", "Model", "codex (ACP)", "/api/codex");
+  if (codexConfigured) await verifyProvider("codex", null, "codex (ACP)", "/api/codex");
   else console.log("codex proof unavailable: no configured API key and executable");
 } finally {
   await browser?.close();

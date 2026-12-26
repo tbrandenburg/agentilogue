@@ -92,7 +92,7 @@ export function AgentConnectionsDialog({
   const [internalOpen, setInternalOpen] = useState(false);
   const [draft, setDraft] = useState<AgentConnection>();
   const [error, setError] = useState("");
-  if (!external?.available) return null;
+  if (!external) return null;
   const editing = draft && external.connections.some((item) => item.id === draft.id);
   const dialogOpen = open ?? internalOpen;
   const setDialogOpen = (value: boolean) => {
@@ -127,7 +127,11 @@ export function AgentConnectionsDialog({
               : "Manage agents you can use in new conversations."}
           </DialogDescription>
         </DialogHeader>
-        {!draft ? (
+        {!external.available ? (
+          <div role="status" className="rounded-xl border border-dashed py-8 text-center text-sm">
+            Loading external agents…
+          </div>
+        ) : !draft ? (
           <>
             {external.connections.length ? (
               <div className="grid gap-2">

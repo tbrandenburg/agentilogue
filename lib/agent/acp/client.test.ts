@@ -21,7 +21,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  const request=JSON.parse(line);
  appendFileSync(process.env.TRACE,JSON.stringify(request)+'\\n');
  let result={};
- if(request.method==='initialize')result={protocolVersion:1,agentCapabilities:{loadSession:true},authMethods:[{id:'api-key',name:'API key'}]};
+ if(request.method==='initialize')result={protocolVersion:1,agentCapabilities:{loadSession:true},authMethods:[{id:'openai-api-key',name:'OpenAI API key'},{id:process.env.AUTH_METHOD ?? 'api-key',name:'API key'}]};
  if(request.method==='session/new')result={sessionId:'owned-session'};
  if(request.method==='session/load')send({method:'session/update',params:{sessionId:'owned-session',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'historical'}}}});
  if(request.method==='session/prompt'){
@@ -35,13 +35,16 @@ createInterface({input:process.stdin}).on('line',line=>{
   );
   try {
     const updates: string[] = [];
-    for (const args of [[], ["acp"]]) {
+    for (const [args, authMethod] of [
+      [[], "api-key"],
+      [["acp"], "codex-api-key"],
+    ] as const) {
       const result = await runAcpPrompt(
         {
           cwd: root,
           executable,
           args,
-          env: { NODE_ENV: "test", TRACE: trace },
+          env: { NODE_ENV: "test", TRACE: trace, AUTH_METHOD: authMethod },
           authenticate: true,
           providerSessionId: "owned-session",
         },
@@ -77,11 +80,11 @@ createInterface({input:process.stdin}).on('line',line=>{
         { session: { configOptions: { boolean: {} } } },
       ],
     );
-    assert.equal(
-      requests.filter(
-        (request) => request.method === "authenticate" && request.params.methodId === "api-key",
-      ).length,
-      2,
+    assert.deepEqual(
+      requests
+        .filter((request) => request.method === "authenticate")
+        .map((request) => request.params.methodId),
+      ["api-key", "codex-api-key"],
     );
   } finally {
     await rm(root, { recursive: true, force: true });

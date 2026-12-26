@@ -119,9 +119,11 @@ export async function runAcpPrompt(
         if (initialized.protocolVersion !== acp.PROTOCOL_VERSION)
           throw new Error("Unsupported ACP protocol version");
         if (config.authenticate) {
-          if (!initialized.authMethods?.some((method) => method.id === "api-key"))
-            throw new Error("ACP API-key authentication unavailable");
-          await context.request(acp.methods.agent.authenticate, { methodId: "api-key" });
+          const apiKeyMethod = ["api-key", "codex-api-key"]
+            .map((id) => initialized.authMethods?.find((method) => method.id === id))
+            .find((method) => method !== undefined);
+          if (!apiKeyMethod) throw new Error("ACP API-key authentication unavailable");
+          await context.request(acp.methods.agent.authenticate, { methodId: apiKeyMethod.id });
         }
         if (config.providerSessionId && !initialized.agentCapabilities?.loadSession)
           throw new Error("ACP does not support loading this conversation");

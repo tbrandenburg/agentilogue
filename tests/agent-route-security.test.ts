@@ -138,10 +138,14 @@ it("accepts only the explicitly configured forwarded HTTPS app origin", async ()
     "content-type": "application/json",
   };
   const post = createPostHandler(provider, "https://agentilogue.test");
+  const localResponse = await post(request(startBody, sameOriginHeaders));
+  assert.equal(localResponse.status, 202);
+  assert.equal(calls.start, 1);
+
   const response = await post(request(startBody, headers));
 
   assert.equal(response.status, 202);
-  assert.equal(calls.start, 1);
+  assert.equal(calls.start, 2);
   const browserControlledLaunch = await post(
     request(
       JSON.stringify({
@@ -157,7 +161,7 @@ it("accepts only the explicitly configured forwarded HTTPS app origin", async ()
     ),
   );
   assert.equal(browserControlledLaunch.status, 400);
-  assert.equal(calls.start, 1);
+  assert.equal(calls.start, 2);
   for (const invalid of [
     { ...headers, origin: "https://other.test" },
     { ...headers, "x-forwarded-host": "other.test" },
@@ -167,7 +171,7 @@ it("accepts only the explicitly configured forwarded HTTPS app origin", async ()
     const rejected = await post(request(startBody, invalid));
     assert.equal(rejected.status, 403);
   }
-  assert.equal(calls.start, 1);
+  assert.equal(calls.start, 2);
 });
 
 it("rejects the external origin when no explicit policy is configured", async () => {
@@ -189,6 +193,17 @@ it("applies the configured external origin policy to observation requests", asyn
   const { calls, provider } = setup();
   const get = createGetHandler(provider, "https://agentilogue.test");
   const url = "http://127.0.0.1:8020/api/agent?runId=00000000-0000-4000-8000-000000000000";
+  const local = await get(
+    new Request(url, {
+      headers: {
+        host: "127.0.0.1:8020",
+        origin: "http://127.0.0.1:8020",
+      },
+    }),
+  );
+  assert.equal(local.status, 404);
+  assert.equal(calls.observe, 1);
+
   const valid = await get(
     new Request(url, {
       headers: {
@@ -200,7 +215,7 @@ it("applies the configured external origin policy to observation requests", asyn
     }),
   );
   assert.equal(valid.status, 404);
-  assert.equal(calls.observe, 1);
+  assert.equal(calls.observe, 2);
   const invalid = await get(
     new Request(url, {
       headers: {
@@ -212,7 +227,7 @@ it("applies the configured external origin policy to observation requests", asyn
     }),
   );
   assert.equal(invalid.status, 403);
-  assert.equal(calls.observe, 1);
+  assert.equal(calls.observe, 2);
 });
 
 it("accepts same-origin browser requests that omit Origin but send a matching Referer", async () => {
