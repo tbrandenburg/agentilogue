@@ -10,7 +10,7 @@ import type { ThreadComponents } from "@/components/assistant-ui/elements/thread
 import { SessionControlsProvider } from "@/components/assistant-ui/elements/session-controls-slot";
 import { AiSdkSessionControls } from "@/components/assistant-ui/elements/ai-sdk-session-controls";
 import type { RunTargetId } from "@/lib/run-target";
-import { AGENT_THREAD_COMPONENTS, OpenCodeSessionRuntime } from "./opencode-session";
+import { AGENT_THREAD_COMPONENTS, AcpSessionRuntime } from "./acp-session";
 import { ExternalAgentSessionRuntime } from "./external-agent-session";
 import { ExternalConnectionsProvider } from "@/components/agent-connections";
 import { discardRetiredNativeSessions } from "@/lib/retired-native-session-storage";
@@ -204,7 +204,7 @@ export type SessionRuntimeProps = {
 
 const SessionRuntime = (props: SessionRuntimeProps) =>
   props.session.runTarget === "opencode:cli" || props.session.runTarget === "codex:cli" ? (
-    <OpenCodeSessionRuntime {...props} />
+    <AcpSessionRuntime {...props} />
   ) : props.session.runTarget === "ag-ui:http" || props.session.runTarget === "a2a:http" ? (
     <ExternalAgentSessionRuntime key={props.session.connectionId} {...props} />
   ) : (

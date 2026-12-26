@@ -14,10 +14,10 @@ import {
   type RunObservation,
   type RunTool,
 } from "@/lib/agent/contracts/run";
-import { projectAcpUpdate as projectOpenCodeUpdate } from "@/lib/agent/acp/update-projection";
-import { applyAgentObservation, assistantMessageFromSnapshot } from "./opencode-projection";
+import { projectAcpUpdate } from "@/lib/agent/acp/update-projection";
+import { applyAgentObservation, assistantMessageFromSnapshot } from "./acp-projection";
 
-describe("opencode assistant-ui projection", () => {
+describe("ACP assistant-ui projection", () => {
   it("reconstructs interleaved text/tool segments in event order with unique UI part IDs", () => {
     let snapshot = RunSnapshotSchema.parse({
       runId: RunIdSchema.parse("00000000-0000-4000-8000-000000000031"),
@@ -65,8 +65,7 @@ describe("opencode assistant-ui projection", () => {
       },
     ] as SessionUpdate[];
     const events: AgentRunEvent[] = [];
-    for (const update of updates)
-      projectOpenCodeUpdate(state, update, (event) => events.push(event));
+    for (const update of updates) projectAcpUpdate(state, update, (event) => events.push(event));
     for (const [index, event] of events.entries())
       snapshot = applyAgentObservation(snapshot, { type: "event", sequence: index + 1, event });
 

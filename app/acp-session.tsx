@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { RunTargetId } from "@/lib/run-target";
 import { RunObservationSchema } from "@/lib/agent/contracts/run";
 import { StartAgentRunReceiptSchema } from "@/lib/agent/contracts/http";
-import { hasTerminalProjection, observeOpenCodeRun } from "./opencode-observer";
+import { hasTerminalProjection, observeAcpRun } from "./acp-observer";
 import {
   AgentilogueSessionControlsSlot,
   SessionControlsProvider,
@@ -26,7 +26,7 @@ import {
   assistantMessageFromSnapshot,
   type AssistantProjection,
   type PermissionRecord,
-} from "./opencode-projection";
+} from "./acp-projection";
 import type { SessionConfigOption } from "@/lib/agent/contracts/run";
 import { Option, Picker } from "@/components/assistant-ui/elements/session-controls";
 
@@ -42,7 +42,7 @@ type Session = {
   readonly model?: string;
 };
 
-export type OpenCodeSessionRuntimeProps = {
+export type AcpSessionRuntimeProps = {
   readonly session: Session;
   readonly hasOpenAIKey: boolean;
   readonly hasOpenCodeApi: boolean;
@@ -52,7 +52,7 @@ export type OpenCodeSessionRuntimeProps = {
   readonly onRunningChange: (id: string, running: boolean) => void;
 };
 
-export function OpenCodeSessionRuntime({
+export function AcpSessionRuntime({
   session,
   hasOpenAIKey,
   hasOpenCodeApi,
@@ -60,7 +60,7 @@ export function OpenCodeSessionRuntime({
   isActive,
   onUpdate,
   onRunningChange,
-}: OpenCodeSessionRuntimeProps) {
+}: AcpSessionRuntimeProps) {
   const isCodex = session.runTarget === "codex:cli";
   const label = isCodex ? "codex" : "opencode";
   const endpoint = isCodex ? "/api/codex" : "/api/agent";
@@ -80,7 +80,7 @@ export function OpenCodeSessionRuntime({
   );
   const runObserver = useCallback(
     (runId: string, onObservation: (observation: unknown) => void) =>
-      observeOpenCodeRun(
+      observeAcpRun(
         runId,
         onObservation,
         (state) => {

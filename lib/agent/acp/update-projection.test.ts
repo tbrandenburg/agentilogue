@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import type { AgentRunEvent, RunMessage, RunPart, RunTool } from "../contracts/run";
-import { projectAcpUpdate as projectOpenCodeUpdate } from "../acp/update-projection";
+import { projectAcpUpdate } from "./update-projection";
 
-describe("opencode ACP update projection", () => {
+describe("ACP update projection", () => {
   it("appends chunks by stable message ID", () => {
     const state = {
       fallbackMessageId: "fallback-message",
@@ -19,7 +19,7 @@ describe("opencode ACP update projection", () => {
         messageId: "native-message",
         content: { type: "text", text },
       };
-      projectOpenCodeUpdate(state, update, (event) => events.push(event));
+      projectAcpUpdate(state, update, (event) => events.push(event));
     }
 
     assert.equal(state.messages.size, 1);
@@ -76,8 +76,7 @@ describe("opencode ACP update projection", () => {
         content: { type: "text", text: "F" },
       },
     ];
-    for (const update of updates)
-      projectOpenCodeUpdate(state, update, (event) => events.push(event));
+    for (const update of updates) projectAcpUpdate(state, update, (event) => events.push(event));
 
     assert.deepEqual(state.parts, [
       { type: "message", messageId: "same", segmentId: "text-0" },
@@ -129,8 +128,8 @@ describe("opencode ACP update projection", () => {
       toolCallId: "native-tool",
       status: "in_progress",
     };
-    projectOpenCodeUpdate(state, initial, (event) => events.push(event));
-    projectOpenCodeUpdate(state, patch, (event) => events.push(event));
+    projectAcpUpdate(state, initial, (event) => events.push(event));
+    projectAcpUpdate(state, patch, (event) => events.push(event));
 
     assert.deepEqual(state.tools.get("native-tool"), {
       id: "native-tool",

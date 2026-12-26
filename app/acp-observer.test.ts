@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AssistantTransportEncoder } from "assistant-stream";
-import { hasTerminalProjection, observeOpenCodeRun } from "./opencode-observer";
+import { hasTerminalProjection, observeAcpRun } from "./acp-observer";
 
 async function snapshotResponse(runId: string): Promise<Response> {
   const encoder = new AssistantTransportEncoder();
@@ -57,12 +57,12 @@ async function snapshotResponse(runId: string): Promise<Response> {
   return new Response(encoder.readable, { headers: Object.fromEntries(encoder.headers) });
 }
 
-describe("opencode observer reconnect", () => {
+describe("ACP observer reconnect", () => {
   it("stops automatic retries for permanent HTTP errors", async () => {
     for (const status of [403, 404]) {
       let requests = 0;
       const states: string[] = [];
-      await observeOpenCodeRun(
+      await observeAcpRun(
         "run",
         () => {},
         (state) => states.push(state),
@@ -81,7 +81,7 @@ describe("opencode observer reconnect", () => {
     let requests = 0;
     const urls: string[] = [];
     const observations: unknown[] = [];
-    await observeOpenCodeRun(
+    await observeAcpRun(
       "00000000-0000-4000-8000-000000000001",
       (observation) => observations.push(observation),
       () => {},
@@ -119,7 +119,7 @@ describe("opencode observer reconnect", () => {
   it("stops after bounded transient retries", async () => {
     let requests = 0;
     const states: string[] = [];
-    await observeOpenCodeRun(
+    await observeAcpRun(
       "run",
       () => {},
       (state) => states.push(state),

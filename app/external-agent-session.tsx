@@ -6,7 +6,7 @@ import { useExternalConnections } from "@/components/agent-connections";
 import { SessionControlsProvider } from "@/components/assistant-ui/elements/session-controls-slot";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import type { AgentConnection } from "@/lib/agent-connection";
-import { AGENT_THREAD_COMPONENTS } from "./opencode-session";
+import { AGENT_THREAD_COMPONENTS } from "./acp-session";
 import { ExternalText, ExternalImage, ExternalFile } from "@/components/external-agent-content";
 import type { SessionRuntimeProps } from "./assistant";
 import { ConnectedAgUi } from "./ag-ui-session";
