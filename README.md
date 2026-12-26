@@ -40,7 +40,12 @@ For OpenAI chat, create `.env.local` in the project root:
 
 ```env
 OPENAI_API_KEY=your-api-key
+# Optional remote dev origins; hostname patterns only, without scheme or port.
+# Uncomment and adjust if using a tunnel or preview domain:
+# AGENTILOGUE_ALLOWED_DEV_ORIGINS=**.ngrok-free.dev,**.ngrok.io,**.ngrok.app,**.org
 ```
+
+The optional `AGENTILOGUE_ALLOWED_DEV_ORIGINS` setting only affects the development server. Leave it unset for the default local origins; restart the server after changing it.
 
 Start the app:
 
