@@ -320,6 +320,10 @@ try {
     assert.equal(directRequests, 0, "Browser must use the same-origin proxy");
     assert.equal(summary.pageErrors, 0, "No uncaught browser errors");
     await expect(page.locator(".aui-message-error-root")).toHaveCount(0);
+    await page.getByRole("combobox", { name: "Run with", exact: true }).click();
+    await page.getByRole("option", { name: "Manage External Agents…", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "External agents" })).toBeVisible();
+    await page.keyboard.press("Escape");
     summary.status = "passed";
     console.log("E2E_OK three live Heym turns; context checks: " + summary.contextChecks);
   }
