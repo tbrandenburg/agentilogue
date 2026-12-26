@@ -1,4 +1,4 @@
-import type { OpencodeClient } from "@opencode-ai/sdk/v2/client";
+import type { OpenCodeClient } from "@opencode/client";
 
 export type NativeSelection = {
   nativeModel?: { providerID: string; modelID: string };
@@ -34,12 +34,36 @@ export function nativeCatalog(
   };
 }
 
-export async function discoverNativeCatalog(client: OpencodeClient, signal: AbortSignal) {
-  const [providers, agents] = await Promise.all([
-    client.provider.list({}, { signal, throwOnError: true }),
-    client.app.agents({}, { signal, throwOnError: true }),
+export async function discoverNativeCatalog(client: OpenCodeClient, signal: AbortSignal) {
+  const [models, agents] = await Promise.all([
+    client.model.list({}, { signal }),
+    client.agent.list({}, { signal }),
   ]);
-  return nativeCatalog(providers.data, agents.data);
+  return nativeCatalog(
+    {
+      connected: [
+        ...new Set(models.data.filter((model) => model.enabled).map((model) => model.providerID)),
+      ],
+      all: Object.values(
+        models.data
+          .filter((model) => model.enabled)
+          .reduce<Record<string, { id: string; models: Record<string, { id: string }> }>>(
+            (providers, model) => {
+              const provider = providers[model.providerID] ?? { id: model.providerID, models: {} };
+              provider.models[model.modelID] = { id: model.modelID };
+              providers[model.providerID] = provider;
+              return providers;
+            },
+            {},
+          ),
+      ),
+    },
+    agents.data.map((agent) => ({
+      name: agent.name,
+      hidden: agent.hidden,
+      mode: agent.mode,
+    })),
+  );
 }
 
 export function nativeSelectionAvailable(

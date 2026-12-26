@@ -5,6 +5,25 @@ import { createOpenCodeRunGuard } from "../lib/opencode-native-run-guard";
 const base = "http://127.0.0.1:4096";
 
 describe("native opencode permission cancellation guard", () => {
+  it("reconciles permissions through the same-origin v2 proxy before admitting a post-cancel prompt", async () => {
+    const paths: string[] = [];
+    const guard = createOpenCodeRunGuard(async (input) => {
+      const path = new URL(new Request(input).url).pathname;
+      paths.push(path);
+      return Response.json(path.endsWith("/api/permission") ? [] : { admitted: true });
+    });
+    guard.invalidatePending();
+
+    await guard.fetch("http://localhost:3000/api/native-opencode/api/session/session-a/prompt", {
+      method: "POST",
+    });
+
+    assert.deepEqual(paths, [
+      "/api/native-opencode/api/permission",
+      "/api/native-opencode/api/session/session-a/prompt",
+    ]);
+  });
+
   it("forwards abort and notifies before propagating a storage failure", async () => {
     const failure = new Error("storage unavailable");
     const forwarded: string[] = [];

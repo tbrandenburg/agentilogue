@@ -1,15 +1,25 @@
 "use client";
 
-import { AssistantRuntimeProvider, useAuiState } from "@assistant-ui/react";
-import type { ToolCallMessagePartProps } from "@assistant-ui/react";
-import { useOpenCodeRuntime } from "@assistant-ui/react-opencode";
-import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
+import { OpenCode } from "@opencode/client";
+import {
+  AssistantRuntimeProvider,
+  useAuiState,
+  useExternalStoreRuntime,
+} from "@assistant-ui/react";
+import type {
+  AppendMessage,
+  RespondToToolApprovalOptions,
+  ThreadMessageLike,
+  ToolApprovalOption,
+  ToolCallMessagePartProps,
+} from "@assistant-ui/react";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -21,9 +31,9 @@ import { NativeOpenCodeSessionControls } from "@/components/assistant-ui/element
 import type { OpenCodeNativeAvailability } from "@/lib/opencode-native-config";
 import { isOpenCodeNativeOriginAllowed } from "@/lib/opencode-native-config";
 import { createOpenCodeRunGuard } from "@/lib/opencode-native-run-guard";
-import { configureOpenCodeEvents } from "@/lib/opencode-native-events";
 import { discoverNativeCatalog, nativeSelectionAvailable } from "@/lib/native-selection";
 import type { NativeCatalog, NativeSelection } from "@/lib/native-selection";
+import { projectNativeHistory } from "@/lib/native-opencode-messages";
 import type { RunTargetId } from "@/lib/run-target";
 import { AGENT_THREAD_COMPONENTS } from "./opencode-session";
 import { NativeOpenCodeStatus } from "./opencode-native-status";
@@ -49,11 +59,9 @@ type Props = {
 };
 
 export function OpenCodeNativeSessionRuntime(props: Props) {
-  const [password, setPassword] = useState("");
-  const [connectedPassword, setConnectedPassword] = useState<string>();
-  const [connectionStatus, setConnectionStatus] = useState<
-    "checking" | "password-required" | "connected" | "error"
-  >("checking");
+  const [connectionStatus, setConnectionStatus] = useState<"checking" | "connected" | "error">(
+    "checking",
+  );
   const [probeAttempt, setProbeAttempt] = useState(0);
   const [error, setError] = useState<string>();
   const [originMatches, setOriginMatches] = useState(false);
@@ -70,31 +78,22 @@ export function OpenCodeNativeSessionRuntime(props: Props) {
   useEffect(() => {
     if (!availability.enabled || !originMatches) return;
     let active = true;
-    void createOpencodeClient({ baseUrl: availability.baseUrl })
-      .global.health({ signal: AbortSignal.timeout(5_000) })
-      .then((result) => {
-        if (!active) return;
-        if (result?.response?.status === 200) {
-          setConnectedPassword("");
-          setConnectionStatus("connected");
-          return;
+    const client = createNativeClient();
+    void client.server.info().then(
+      () => {
+        if (active) setConnectionStatus("connected");
+      },
+      () => {
+        if (active) {
+          setError("Could not connect to the running opencode service");
+          setConnectionStatus("error");
         }
-        if (result?.response?.status === 401) {
-          setConnectionStatus("password-required");
-          return;
-        }
-        setError("Could not verify opencode server access");
-        setConnectionStatus("error");
-      })
-      .catch(() => {
-        if (!active) return;
-        setError("Could not connect to opencode");
-        setConnectionStatus("error");
-      });
+      },
+    );
     return () => {
       active = false;
     };
-  }, [availability, originMatches, probeAttempt]);
+  }, [availability.enabled, originMatches, probeAttempt]);
 
   if (!availability.enabled) {
     return (
@@ -103,7 +102,6 @@ export function OpenCodeNativeSessionRuntime(props: Props) {
       </p>
     );
   }
-
   if (!originMatches) {
     return (
       <p role="status" className="p-4 text-sm text-muted-foreground">
@@ -111,7 +109,6 @@ export function OpenCodeNativeSessionRuntime(props: Props) {
       </p>
     );
   }
-
   if (connectionStatus === "checking") {
     return (
       <p role="status" className="p-4 text-sm text-muted-foreground">
@@ -119,7 +116,6 @@ export function OpenCodeNativeSessionRuntime(props: Props) {
       </p>
     );
   }
-
   if (connectionStatus === "error") {
     return (
       <div className="mx-auto mt-8 flex max-w-md flex-col gap-3 rounded-lg border p-4">
@@ -141,119 +137,14 @@ export function OpenCodeNativeSessionRuntime(props: Props) {
     );
   }
 
-  if (connectionStatus === "password-required") {
-    return (
-      <form
-        className="mx-auto mt-8 flex max-w-md flex-col gap-3 rounded-lg border p-4"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          setError(undefined);
-          try {
-            const unauthenticated = createOpencodeClient({ baseUrl: availability.baseUrl });
-            let unauthenticatedResult;
-            try {
-              unauthenticatedResult = await unauthenticated.global.health({
-                signal: AbortSignal.timeout(5_000),
-              });
-            } catch {
-              // SDK transport failures are not proof that Basic auth is enabled.
-              throw new Error("Could not verify opencode Basic auth");
-            }
-            if (!unauthenticatedResult?.response) {
-              throw new Error("Could not verify opencode Basic auth");
-            }
-            if (unauthenticatedResult.response.status === 200) {
-              setConnectedPassword("");
-              setConnectionStatus("connected");
-              return;
-            }
-            if (unauthenticatedResult.response.status !== 401) {
-              throw new Error("Could not verify opencode server access");
-            }
-            const authenticated = createAuthenticatedClient(availability.baseUrl, password);
-            const authenticatedResult = await authenticated.global.health({
-              signal: AbortSignal.timeout(5_000),
-            });
-            if (!authenticatedResult?.response) {
-              throw new Error("Could not connect to opencode");
-            }
-            if (authenticatedResult.response.status !== 200 || authenticatedResult.error) {
-              throw new Error("opencode rejected the password; check the server password");
-            }
-            setConnectedPassword(password);
-            setConnectionStatus("connected");
-            setPassword("");
-          } catch (connectError) {
-            setError(
-              connectError instanceof Error
-                ? connectError.message
-                : "Could not connect to opencode",
-            );
-          }
-        }}
-      >
-        <label className="text-sm font-medium" htmlFor={`opencode-password-${props.session.id}`}>
-          opencode server password
-        </label>
-        <input
-          id={`opencode-password-${props.session.id}`}
-          type="password"
-          autoComplete="off"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          required
-          className="rounded-md border bg-background px-3 py-2 text-sm"
-        />
-        <p className="text-xs text-muted-foreground">
-          Held in memory for this tab only. Re-enter after reloading to restore your native session.
-        </p>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <button
-          type="submit"
-          className="self-start rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground"
-        >
-          Connect to opencode
-        </button>
-        <button
-          type="button"
-          disabled={Boolean(props.session.nativeSessionId)}
-          onClick={() => props.onUpdate({ runTarget: null })}
-          className="self-start rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted"
-        >
-          Choose another runtime
-        </button>
-      </form>
-    );
-  }
-
-  return (
-    <ConnectedOpenCodeSession
-      {...props}
-      baseUrl={availability.baseUrl}
-      password={connectedPassword ?? ""}
-      onDisconnect={() => setConnectedPassword(undefined)}
-    />
-  );
+  return <ConnectedOpenCodeSession {...props} />;
 }
 
-function createAuthenticatedClient(
-  baseUrl: string,
-  password: string,
-  fetcher: typeof fetch = fetch,
-) {
-  const bytes = new TextEncoder().encode(`opencode:${password}`);
-  const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
-  return configureOpenCodeEvents(
-    createOpencodeClient({
-      baseUrl,
-      ...(password ? { headers: { Authorization: `Basic ${btoa(binary)}` } } : {}),
-      fetch: fetcher,
-    }),
-  );
+function createNativeClient(fetcher: typeof fetch = fetch) {
+  return OpenCode.make({
+    baseUrl: `${window.location.origin}/api/native-opencode`,
+    fetch: fetcher,
+  });
 }
 
 function ConnectedOpenCodeSession({
@@ -265,45 +156,255 @@ function ConnectedOpenCodeSession({
   isActive,
   onUpdate,
   onRunningChange,
-  baseUrl,
-  password,
-  onDisconnect,
-}: Props & { baseUrl: string; password: string; onDisconnect: () => void }) {
+}: Props) {
   const guard = useMemo(() => {
-    const key = `agentilogue:native-cancellation:${baseUrl}:${session.id}`;
+    const key = `agentilogue:native-cancellation:${session.id}`;
     return createOpenCodeRunGuard(fetch, {
       load: () => window.sessionStorage.getItem(key),
       save: (value) => window.sessionStorage.setItem(key, value),
     });
-  }, [baseUrl, session.id]);
-  const [client] = useState(() => createAuthenticatedClient(baseUrl, password, guard.fetch));
+  }, [session.id]);
+  const [client] = useState(() => createNativeClient(guard.fetch));
+  const [messages, setMessages] = useState<ThreadMessageLike[]>([]);
+  const [isRunning, setIsRunning] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(Boolean(session.nativeSessionId));
   const [catalog, setCatalog] = useState<NativeCatalog>();
   const [catalogError, setCatalogError] = useState<string>();
+  const pending = useRef(
+    new Map<string, { sessionID: string; action: string; resources: string[] }>(),
+  );
+  const nativeSessionId = useRef(session.nativeSessionId);
+  nativeSessionId.current = session.nativeSessionId;
+  const selectionAvailable = nativeSelectionAvailable(catalog, session);
+
   useEffect(() => {
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
-    void discoverNativeCatalog(client, signal)
-      .then((discovered) => {
+    void discoverNativeCatalog(client, controller.signal).then(
+      (discovered) => {
         if (!controller.signal.aborted) setCatalog(discovered);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setCatalogError(
-            "opencode catalog discovery failed. Default chat remains available; explicit choices require a verified catalog. Reconnect to retry discovery.",
-          );
-      });
+      },
+      () => {
+        if (!controller.signal.aborted) {
+          setCatalogError("opencode model and agent discovery failed. Reconnect to retry.");
+        }
+      },
+    );
     return () => controller.abort();
   }, [client]);
-  const selectionAvailable = nativeSelectionAvailable(catalog, session);
-  const runtime = useOpenCodeRuntime({
-    client,
-    defaultModel: session.nativeModel,
-    defaultAgent: session.nativeAgent,
-    isDisabled: !selectionAvailable,
-    initialSessionId: session.nativeSessionId,
-    onThreadIdChange: (nativeSessionId) => {
-      if (nativeSessionId) onUpdate({ nativeSessionId });
+
+  useEffect(() => {
+    if (!session.nativeSessionId) {
+      setIsRestoring(false);
+      return;
+    }
+    const sessionID = session.nativeSessionId;
+    const controller = new AbortController();
+    setIsRestoring(true);
+    void Promise.all([
+      client.session.context({ sessionID }),
+      client.permission.list({ sessionID }),
+      client.session.active(),
+    ]).then(
+      ([history, permissions, active]) => {
+        if (controller.signal.aborted) return;
+        setMessages(permissions.reduce(appendPermission, projectNativeHistory(history)));
+        for (const permission of permissions) pending.current.set(permission.id, permission);
+        guard.trackPending(pending.current.keys());
+        setIsRunning(Boolean(active[sessionID]));
+        setIsRestoring(false);
+      },
+      () => {
+        if (!controller.signal.aborted) {
+          setCatalogError("Could not restore the opencode session. Reload before sending again.");
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [client, guard, session.nativeSessionId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const events = client.event.subscribe({
+          types: [
+            "session.text.delta",
+            "session.execution.started",
+            "session.execution.succeeded",
+            "session.execution.failed",
+            "session.execution.interrupted",
+            "session.tool.called",
+            "session.tool.success",
+            "session.tool.failed",
+            "permission.asked",
+            "permission.replied",
+          ],
+          signal: controller.signal,
+        });
+        for await (const event of events) {
+          if (controller.signal.aborted) return;
+          if (event.type === "session.text.delta") {
+            if (event.data.sessionID !== nativeSessionId.current) continue;
+            setMessages((current) =>
+              appendTextDelta(current, event.data.assistantMessageID, event.data.delta),
+            );
+          }
+          if (
+            (event.type === "session.tool.called" ||
+              event.type === "session.tool.success" ||
+              event.type === "session.tool.failed") &&
+            event.data.sessionID === nativeSessionId.current
+          ) {
+            const history = await client.session.context({ sessionID: event.data.sessionID });
+            if (!controller.signal.aborted) setMessages(projectNativeHistory(history));
+          }
+          if (
+            event.type === "session.execution.started" &&
+            event.data.sessionID === nativeSessionId.current
+          ) {
+            setIsRunning(true);
+          }
+          if (
+            (event.type === "session.execution.succeeded" ||
+              event.type === "session.execution.failed" ||
+              event.type === "session.execution.interrupted") &&
+            event.data.sessionID === nativeSessionId.current
+          ) {
+            setIsRunning(false);
+            const history = await client.session.context({ sessionID: event.data.sessionID });
+            if (!controller.signal.aborted) setMessages(projectNativeHistory(history));
+          }
+          if (
+            event.type === "permission.asked" &&
+            event.data.sessionID === nativeSessionId.current
+          ) {
+            pending.current.set(event.data.id, event.data);
+            guard.trackPending(pending.current.keys());
+            setMessages((current) => appendPermission(current, event.data));
+          }
+          if (
+            event.type === "permission.replied" &&
+            event.data.sessionID === nativeSessionId.current
+          ) {
+            pending.current.delete(event.data.requestID);
+            guard.trackPending(pending.current.keys());
+          }
+        }
+      } catch (subscriptionError) {
+        if (!controller.signal.aborted) {
+          setCatalogError(
+            subscriptionError instanceof Error
+              ? "opencode event connection closed. Reconnect to restore live status."
+              : "opencode event connection failed.",
+          );
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [client, guard]);
+
+  const onNew = useCallback(
+    async (message: AppendMessage) => {
+      const unsupportedInput = message.content.some((part) => part.type !== "text");
+      const text = message.content
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join("\n");
+      if (unsupportedInput || !text.trim())
+        throw new Error("opencode currently supports text prompts only.");
+      setIsRunning(true);
+      setMessages((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          role: "user",
+          content: [{ type: "text", text }],
+          createdAt: new Date(),
+        },
+      ]);
+      try {
+        const currentID = session.nativeSessionId;
+        const nativeSession = currentID
+          ? { id: currentID }
+          : await client.session.create({
+              title: text.slice(0, 80),
+              ...(session.nativeAgent ? { agent: session.nativeAgent } : {}),
+              ...(session.nativeModel
+                ? {
+                    model: {
+                      id: session.nativeModel.modelID,
+                      providerID: session.nativeModel.providerID,
+                    },
+                  }
+                : {}),
+            });
+        nativeSessionId.current = nativeSession.id;
+        if (!currentID) onUpdate({ nativeSessionId: nativeSession.id });
+        await client.session.prompt({ sessionID: nativeSession.id, text });
+        await client.experimental.session.wait({ sessionID: nativeSession.id });
+        const history = await client.session.context({ sessionID: nativeSession.id });
+        setMessages(projectNativeHistory(history));
+        setIsRunning(false);
+      } catch (sendError) {
+        setMessages((current) => [
+          ...current,
+          {
+            id: crypto.randomUUID(),
+            role: "assistant",
+            content: [
+              {
+                type: "text",
+                text: `Could not confirm opencode's final status. Inspect the native session and partial work before retrying. ${sendError instanceof Error ? sendError.message : ""}`,
+              },
+            ],
+            status: { type: "incomplete", reason: "error" },
+            createdAt: new Date(),
+          },
+        ]);
+        const currentID = nativeSessionId.current;
+        if (!currentID) {
+          setIsRunning(false);
+          return;
+        }
+        try {
+          const active = await client.session.active();
+          setIsRunning(Boolean(active[currentID]));
+        } catch {
+          setIsRunning(true);
+        }
+      }
     },
+    [client, onUpdate, session.nativeAgent, session.nativeModel, session.nativeSessionId],
+  );
+
+  const onCancel = useCallback(async () => {
+    if (!session.nativeSessionId) return;
+    await client.session.interrupt({ sessionID: session.nativeSessionId });
+  }, [client, session.nativeSessionId]);
+
+  const onRespondToToolApproval = useCallback(
+    async ({ approvalId, optionId }: RespondToToolApprovalOptions) => {
+      const permission = pending.current.get(approvalId);
+      if (!permission || !optionId)
+        throw new Error("This opencode permission is no longer available.");
+      const decision = optionId === "reject" ? "reject" : optionId === "always" ? "always" : "once";
+      await client.permission.reply({
+        sessionID: permission.sessionID,
+        requestID: approvalId,
+        decision,
+      });
+    },
+    [client],
+  );
+  const runtime = useExternalStoreRuntime<ThreadMessageLike>({
+    messages,
+    convertMessage: (message) => message,
+    isRunning,
+    isSendDisabled: !selectionAvailable || isRestoring,
+    unstable_enableToolInvocations: false,
+    onNew,
+    onCancel,
+    onRespondToToolApproval,
   });
   const reportRunning = useCallback(
     (running: boolean) => onRunningChange(session.id, running),
@@ -314,7 +415,7 @@ function ConnectedOpenCodeSession({
     <AssistantRuntimeProvider runtime={runtime}>
       <NativeGuardContext.Provider value={guard}>
         <NativeRunningStateReporter onRunningChange={reportRunning} />
-        <NativeOpenCodeStatus guard={guard} client={client} sessionId={session.nativeSessionId} />
+        <NativeOpenCodeStatus client={client} sessionId={session.nativeSessionId} />
         <SessionControlsProvider
           config={session}
           hasOpenAIKey={hasOpenAIKey}
@@ -336,19 +437,90 @@ function ConnectedOpenCodeSession({
           }
           onChange={onUpdate}
         >
-          <div className="relative h-full">
-            <button
-              type="button"
-              onClick={onDisconnect}
-              className="absolute right-2 top-2 z-10 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted"
-            >
-              Disconnect
-            </button>
-            <Thread components={NATIVE_THREAD_COMPONENTS} autoFocus={isActive} />
-          </div>
+          <Thread components={NATIVE_THREAD_COMPONENTS} autoFocus={isActive} />
         </SessionControlsProvider>
       </NativeGuardContext.Provider>
     </AssistantRuntimeProvider>
+  );
+}
+
+function appendTextDelta(messages: ThreadMessageLike[], messageId: string, delta: string) {
+  const previous = messages.find((message) => message.id === messageId);
+  if (previous) {
+    return messages.map((message) =>
+      message.id === messageId
+        ? {
+            ...message,
+            content:
+              typeof message.content === "string"
+                ? message.content + delta
+                : message.content.map((part) =>
+                    part.type === "text" ? { ...part, text: part.text + delta } : part,
+                  ),
+          }
+        : message,
+    );
+  }
+  return [
+    ...messages,
+    {
+      id: messageId,
+      role: "assistant" as const,
+      content: [{ type: "text" as const, id: `${messageId}:text`, text: delta }],
+      status: { type: "running" as const },
+      createdAt: new Date(),
+    },
+  ];
+}
+
+function appendPermission(
+  messages: ThreadMessageLike[],
+  permission: { id: string; action: string; resources: string[]; message?: string },
+) {
+  const options: ToolApprovalOption[] = [
+    { id: "once", label: "Allow once", kind: "allow-once" },
+    { id: "always", label: "Always allow", kind: "allow-always" },
+    { id: "reject", label: "Reject", kind: "reject-once" },
+  ];
+  const content = {
+    type: "tool-call" as const,
+    toolCallId: permission.id,
+    toolName: permission.action,
+    args: { resources: permission.resources },
+    argsText: JSON.stringify({ resources: permission.resources }, null, 2),
+    isPreliminary: true,
+    approval: {
+      id: permission.id,
+      prompt: permission.message ?? `Allow ${permission.action}?`,
+      options,
+    },
+  };
+  const previous = [...messages].reverse().find((message) => message.role === "assistant");
+  if (!previous) {
+    return [
+      ...messages,
+      {
+        id: `permission:${permission.id}`,
+        role: "assistant" as const,
+        content: [content],
+        status: { type: "requires-action" as const, reason: "tool-calls" as const },
+        createdAt: new Date(),
+      },
+    ];
+  }
+  return messages.map((message) =>
+    message.id === previous.id
+      ? {
+          ...message,
+          content: [
+            ...(typeof message.content === "string"
+              ? [{ type: "text" as const, text: message.content }]
+              : message.content),
+            content,
+          ],
+          status: { type: "requires-action" as const, reason: "tool-calls" as const },
+        }
+      : message,
   );
 }
 
@@ -366,10 +538,11 @@ function NativeToolFallback(props: ToolCallMessagePartProps) {
     props.approval.approved === undefined &&
     props.approval.resolution === undefined &&
     isInvalidated(props.approval.id)
-  )
+  ) {
     return (
       <p className="text-xs text-muted-foreground">Cancelled — approval no longer available</p>
     );
+  }
   return <ThreadDefaultToolFallback {...props} />;
 }
 

@@ -1,6 +1,6 @@
-const PERMISSION_REPLY_PATH = /^\/permission\/([^/]+)\/reply$/;
-const SESSION_ABORT_PATH = /^\/session\/[^/]+\/abort$/;
-const SESSION_PROMPT_PATH = /^\/session\/([^/]+)\/prompt_async$/;
+const PERMISSION_REPLY_PATH = /\/(?:api\/)?permission\/([^/]+)\/reply$/;
+const SESSION_ABORT_PATH = /\/(?:api\/)?session\/[^/]+\/(?:abort|interrupt)$/;
+const SESSION_PROMPT_PATH = /\/(?:api\/)?session\/([^/]+)\/(?:prompt_async|prompt)$/;
 
 type GuardState = { cancelled: boolean; invalidated: string[] };
 type GuardStorage = { load: () => string | null; save: (value: string) => void };
@@ -114,7 +114,12 @@ export function createOpenCodeRunGuard(
         const cancellation = revision;
         return (async () => {
           // Quarantine stale server requests before admitting a new run.
-          const url = new URL("/permission", request.url);
+          const url = new URL(request.url);
+          const apiSession = url.pathname.indexOf("/api/session/");
+          url.pathname =
+            apiSession >= 0
+              ? `${url.pathname.slice(0, apiSession)}/api/permission`
+              : url.pathname.replace(/\/session\/[^/]+\/(?:prompt_async|prompt)$/, "/permission");
           const response = await delegate(
             new Request(url, {
               headers: request.headers,

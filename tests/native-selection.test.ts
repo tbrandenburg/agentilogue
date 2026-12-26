@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
+import { OpenCode } from "@opencode/client";
 import {
   discoverNativeCatalog,
   nativeCatalog,
@@ -37,27 +37,26 @@ describe("native catalog and tab selection", () => {
       assert.equal(nativeSelectionAvailable(undefined, selection), false);
     }
   });
-  for (const endpoint of ["/provider", "/agent"]) {
+  for (const endpoint of ["/api/model", "/api/agent"]) {
     it(`keeps Default available and rejects saved explicit selections after ${endpoint} discovery fails`, async () => {
       const requests: string[] = [];
-      const client = createOpencodeClient({
+      const client = OpenCode.make({
         baseUrl: "http://localhost:4096",
         fetch: async (request) => {
           const path = new URL(request instanceof Request ? request.url : String(request)).pathname;
           requests.push(path);
           if (path === endpoint) return Response.json({ error: "unavailable" }, { status: 503 });
-          return Response.json(
-            path === "/provider"
-              ? { connected: ["one"], all: [{ id: "one", models: { same: { id: "same" } } }] }
-              : [{ name: "build", mode: "primary" }],
-          );
+          return Response.json({
+            location: { type: "global" },
+            data: [],
+          });
         },
       });
       let discovered;
       await assert.rejects(async () => {
         discovered = await discoverNativeCatalog(client, AbortSignal.timeout(1000));
       });
-      assert.deepEqual(requests.sort(), ["/agent", "/provider"]);
+      assert.deepEqual(requests.sort(), ["/api/agent", "/api/model"]);
       assert.equal(discovered, undefined);
       assert.equal(nativeSelectionAvailable(discovered, {}), true);
       const base = {

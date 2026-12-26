@@ -39,17 +39,18 @@ flowchart TB
     ROOT --> ACP["useExternalStoreRuntime · implemented"]
     ACP --> API["/api/agent · admitted runs / observation / controls"]
     API --> PORT["AgentProvider → opencode ACP"]
-    ROOT --> NATIVE["useOpenCodeRuntime · trusted-local opt-in"]
-    NATIVE --> UPSTREAM["loopback opencode SDK/server; optional Basic auth"]
+    ROOT --> NATIVE["useExternalStoreRuntime · trusted-local opt-in"]
+    NATIVE --> NATIVEPROXY["same-origin /api/native-opencode proxy"]
+    NATIVEPROXY --> UPSTREAM["@opencode/client 2.6.7 → discovered loopback service"]
     ROOT --> AGUI["useAgUiRuntime · experimental"]
     AGUI --> AGENT["HttpAgent → configured AG-UI endpoint (remote via /api/agent-proxy)"]
     ROOT --> A2A["useA2ARuntime · experimental"]
     A2A --> A2ASERVER["A2AClient → configured A2A server (remote via /api/agent-proxy)"]
 ```
 
-AI SDK and opencode ACP remain supported. Native opencode is **Supported for trusted-local use (opt-in)**, directly using the maintained adapter against a loopback server, with optional Basic authentication. The contract covers one trusted user on one machine, exact configured app origin, and that user's projects/sessions sharing one trust scope. Unauthenticated servers do not protect against untrusted webpages reaching the local server; remote/shared hosting, project ACLs, filesystem sandboxing, and arbitrary external clients are not supported. The upstream adapter API remains experimental; adapter `0.2.30` and SDK/server `1.18.35` are the tested native pair, not a promise about later releases.
+AI SDK and opencode ACP remain supported. Native opencode is **Supported for trusted-local use (opt-in)**, using the official `@opencode/client@2.6.7` through a same-origin app proxy to the existing discovered loopback service. Service authentication remains server-side. The contract covers one trusted user on one machine, exact configured app origin, and that user's projects/sessions sharing one trust scope. This proxy is not app-user authentication; remote/shared hosting, project ACLs, filesystem sandboxing, and arbitrary external clients are not supported. Retest client/server upgrades before claiming compatibility.
 
-Real production-build verification covers native multi-turn/tools, approve/deny file effects, client-scoped Stop/late-reply protection, independent tabs/selections, official titles, and reload/reconnection/history recovery without automatic resend. [#65](https://github.com/tbrandenburg/agentilogue/issues/65) traced false reconnects to the pinned adapter treating a lazy SDK subscription as connected. A small first-event/error bridge preserves the SDK transport and the runtime's signal-owned disposal; both restored tabs passed 2s/16s outage checks. This does not promise seamless recovery for every outage: reload/reconnection remains the fallback. Incomplete history retains unknown outcome, and interrupted tools may remain unresolved. See [current known issues and verification](/docs/opencode-native-known-issues.md); original [#34 evidence](/docs/spikes/2026-10-opencode-local-boundary-issue-34.md) and [#37 investigation](/docs/spikes/issue-37-native-recovery.md) retain historical FAIL/NOT TESTED results.
+The native lane uses same-origin HTTP streaming and explicit signal-owned event subscription disposal. A 2026-12-26 Playwright proof used the existing opencode 2.6.7 service and `openai/gpt-6-luna` for a real response. Previous recovery and approval findings below describe the retired adapter generation and are historical evidence, not proof of the new runtime's outage or permission behavior. See [current known issues and verification](/docs/opencode-native-known-issues.md).
 
 The ACP browser adapter uses app-owned start/control requests and independently reconnectable observation encoded with maintained `assistant-stream` primitives; `AssistantTransport` is not a mandatory backend command queue.
 
@@ -67,7 +68,7 @@ Use [ADR 0001](decisions/0001-agent-integration-lanes.md), including its dated s
 
 For integrations that need AGENTILOGUE-owned process/session management, the canonical `AgentProvider` port in [`lib/agent/contracts/`](../lib/agent/contracts/) is our server-side contract. [`CONTRACTS.md`](CONTRACTS.md) defines its admission, snapshot-first observation, independently deliverable control, permission identity and truthful terminal-state rules.
 
-Those exported types are **authoritative for the provider-neutral lane**. They do not replace assistant-ui's public `AssistantRuntime`, or a maintained native runtime's own state/transport types. Keep native SDK types isolated to their adapter; workspace authorization and native subprocess lifetime stay outside the UI. The trusted-local native browser client holds a user-entered Basic password in memory only when the server requires one; it must never receive an app-owned privileged secret or persist that password.
+Those exported types are **authoritative for the provider-neutral lane**. They do not replace assistant-ui's public `AssistantRuntime`, or a native runtime's own state/transport types. Keep native SDK types isolated to their adapter; workspace authorization and native subprocess lifetime stay outside the UI. The trusted-local native browser client never receives service credentials. Its app proxy discovers the configured local service, applies auth headers server-side, checks the configured app origin on writes, and forwards only the native API request/response.
 
 Do not add a generic `AgentService`, `AgentRegistry` or parallel event representation without a proven second implementation that needs one.
 

@@ -74,7 +74,7 @@ Choose a backend in a fresh chat using **Run with**. Capabilities and lifecycle 
 | AG-UI             | Experimental           | [AG-UI guide](docs/ag-ui.md)                                    |
 | A2A               | Experimental           | [A2A guide](docs/a2a.md)                                        |
 
-Native opencode is supported within the trusted-local boundary; its upstream adapter API is experimental. AG-UI and A2A await backend-specific browser and lifecycle acceptance. Pi, Claude Code and GitHub Copilot are not yet available.
+Native opencode is supported within the trusted-local boundary and uses the official 2.6.7 client through a same-origin server proxy. AG-UI and A2A await backend-specific browser and lifecycle acceptance. Pi, Claude Code and GitHub Copilot are not yet available.
 
 ## Optional local opencode integrations
 
@@ -96,15 +96,7 @@ Select **opencode** under **Run with** after restarting. Read the [ACP API behav
 
 ### Native — Supported for trusted-local use (opt-in)
 
-Use one trusted user's own projects and sessions on one machine. Both servers must bind to loopback and the app must use the exact configured origin. Basic authentication is optional: the native chat connects directly when the server allows unauthenticated health checks, and asks for the server password when health checks return 401. Without Basic authentication, an untrusted webpage may be able to access the local server; use only in the trusted-local scope described below.
-
-Start the tested opencode server generation from the intended project directory (requires Bun):
-
-```bash
-bunx --package opencode-ai@1.18.35 opencode serve --hostname 127.0.0.1 --cors http://localhost:3000
-```
-
-For Basic authentication, set `OPENCODE_SERVER_PASSWORD='choose-a-local-password'` before `opencode serve`.
+Use one trusted user's existing opencode background service on the same machine. The app and service must both be local, and the app must use its exact configured origin. The app server discovers and authenticates to that service; the browser talks only to the same-origin app proxy. Service credentials never enter browser code. This proxy is not user authentication: keep the app loopback-only and within the trusted-local scope described below.
 
 Configure the app server and restart:
 
@@ -114,11 +106,11 @@ OPENCODE_NATIVE_URL=http://127.0.0.1:4096
 OPENCODE_NATIVE_APP_ORIGIN=http://localhost:3000
 ```
 
-Select **opencode · Native**. Passwordless servers connect directly; password-protected servers ask for the server password in the chat. Never put that password in app configuration or browser storage. Adjust the configured origin and server CORS together if you change the app port.
+Set `OPENCODE_NATIVE_URL` to the origin reported by the running service's discovery (example above); do not start a second opencode service for agentilogue. The app process must run as the same OS user so it can discover the background service. Select **opencode · Native**.
 
-Model and agent choices lock after the first message. If outage recovery fails, reload, re-enter the password and inspect partial work before retrying. Prompts are never automatically resent.
+Model and agent choices lock after the first message. If service recovery fails, reload and inspect partial work before retrying. Prompts are never automatically resent.
 
-Read [native support limits, tested versions and recovery](docs/opencode-native-known-issues.md) before enabling. The tested adapter is `@assistant-ui/react-opencode@0.2.30` with SDK/server `1.18.35`; retest upgrades. To disable, unset `OPENCODE_NATIVE_ENABLED` or set it to `0` and restart.
+Read [native support limits, tested versions and recovery](docs/opencode-native-known-issues.md) before enabling. The native lane is pinned to `@opencode/client@2.6.7`; retest client/server upgrades. To disable, unset `OPENCODE_NATIVE_ENABLED` or set it to `0` and restart.
 
 ## Optional local Codex ACP
 
@@ -143,20 +135,20 @@ See the [AG-UI guide](docs/ag-ui.md) and [A2A guide](docs/a2a.md) for supported 
 
 - **Local is not a sandbox.** Chat tabs are not project-isolation or authorization boundaries. Agent tools retain their native permissions. Loopback and CORS are not caller authentication.
 - **Know where data goes.** The selected backend receives conversation content and owns model/tool execution for agent integrations. AI SDK chat sends requests to OpenAI; a local UI does not make model inference local.
-- **Know what survives reload.** AI SDK transcripts are in memory. ACP runs and observation state are not durable. Native opencode mappings use tab-local `sessionStorage`; its password stays in memory. External connection profiles use local storage when available; tokens and conversations are memory-only.
+- **Know what survives reload.** AI SDK transcripts are in memory. ACP runs and observation state are not durable. Native opencode mappings use tab-local `sessionStorage`; the server-side service credential is not sent to or stored by the browser. External connection profiles use local storage when available; tokens and conversations are memory-only.
 - **Stop is not always completion.** After a disconnect, interruption or transport error, an agent outcome may be unknown. Inspect backend state and partial work before retrying; repeated prompts can repeat side effects. Seamless reconnect is not guaranteed.
 
 See each integration guide for its authorization, cancellation and recovery limits.
 
 ## Architecture
 
-One assistant-ui conversation surface, separate runtimes. ACP uses an app-owned backend; other agent integrations use maintained adapters directly.
+One assistant-ui conversation surface, separate runtimes. ACP uses an app-owned backend; native opencode uses its v2 client behind a same-origin proxy; other agent integrations use their native clients.
 
 ```text
 assistant-ui Thread
   ├─ AI SDK          → /api/chat → OpenAI
   ├─ ACP             → app API → opencode / Codex
-  ├─ opencode Native → authenticated local server
+   ├─ opencode Native → same-origin app proxy → discovered opencode 2.6.7 service
   ├─ AG-UI           → configured agent endpoint
   └─ A2A             → configured agent endpoint
 ```
