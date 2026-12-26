@@ -51,6 +51,10 @@ type Props = {
 export function OpenCodeNativeSessionRuntime(props: Props) {
   const [password, setPassword] = useState("");
   const [connectedPassword, setConnectedPassword] = useState<string>();
+  const [connectionStatus, setConnectionStatus] = useState<
+    "checking" | "password-required" | "connected" | "error"
+  >("checking");
+  const [probeAttempt, setProbeAttempt] = useState(0);
   const [error, setError] = useState<string>();
   const [originMatches, setOriginMatches] = useState(false);
   const availability = props.nativeOpenCode;
@@ -62,6 +66,35 @@ export function OpenCodeNativeSessionRuntime(props: Props) {
         isOpenCodeNativeOriginAllowed(availability.appOrigin ?? "", window.location.origin),
     );
   }, [availability]);
+
+  useEffect(() => {
+    if (!availability.enabled || !originMatches) return;
+    let active = true;
+    void createOpencodeClient({ baseUrl: availability.baseUrl })
+      .global.health({ signal: AbortSignal.timeout(5_000) })
+      .then((result) => {
+        if (!active) return;
+        if (result?.response?.status === 200) {
+          setConnectedPassword("");
+          setConnectionStatus("connected");
+          return;
+        }
+        if (result?.response?.status === 401) {
+          setConnectionStatus("password-required");
+          return;
+        }
+        setError("Could not verify opencode server access");
+        setConnectionStatus("error");
+      })
+      .catch(() => {
+        if (!active) return;
+        setError("Could not connect to opencode");
+        setConnectionStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [availability, originMatches, probeAttempt]);
 
   if (!availability.enabled) {
     return (
@@ -79,7 +112,36 @@ export function OpenCodeNativeSessionRuntime(props: Props) {
     );
   }
 
-  if (!connectedPassword) {
+  if (connectionStatus === "checking") {
+    return (
+      <p role="status" className="p-4 text-sm text-muted-foreground">
+        Connecting to local opencode…
+      </p>
+    );
+  }
+
+  if (connectionStatus === "error") {
+    return (
+      <div className="mx-auto mt-8 flex max-w-md flex-col gap-3 rounded-lg border p-4">
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setError(undefined);
+            setConnectionStatus("checking");
+            setProbeAttempt((attempt) => attempt + 1);
+          }}
+          className="self-start rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground"
+        >
+          Retry connection
+        </button>
+      </div>
+    );
+  }
+
+  if (connectionStatus === "password-required") {
     return (
       <form
         className="mx-auto mt-8 flex max-w-md flex-col gap-3 rounded-lg border p-4"
@@ -100,10 +162,13 @@ export function OpenCodeNativeSessionRuntime(props: Props) {
             if (!unauthenticatedResult?.response) {
               throw new Error("Could not verify opencode Basic auth");
             }
+            if (unauthenticatedResult.response.status === 200) {
+              setConnectedPassword("");
+              setConnectionStatus("connected");
+              return;
+            }
             if (unauthenticatedResult.response.status !== 401) {
-              throw new Error(
-                "opencode Basic auth is not enabled (unauthenticated health did not return 401)",
-              );
+              throw new Error("Could not verify opencode server access");
             }
             const authenticated = createAuthenticatedClient(availability.baseUrl, password);
             const authenticatedResult = await authenticated.global.health({
@@ -116,6 +181,7 @@ export function OpenCodeNativeSessionRuntime(props: Props) {
               throw new Error("opencode rejected the password; check the server password");
             }
             setConnectedPassword(password);
+            setConnectionStatus("connected");
             setPassword("");
           } catch (connectError) {
             setError(
@@ -168,7 +234,7 @@ export function OpenCodeNativeSessionRuntime(props: Props) {
     <ConnectedOpenCodeSession
       {...props}
       baseUrl={availability.baseUrl}
-      password={connectedPassword}
+      password={connectedPassword ?? ""}
       onDisconnect={() => setConnectedPassword(undefined)}
     />
   );
@@ -184,7 +250,7 @@ function createAuthenticatedClient(
   return configureOpenCodeEvents(
     createOpencodeClient({
       baseUrl,
-      headers: { Authorization: `Basic ${btoa(binary)}` },
+      ...(password ? { headers: { Authorization: `Basic ${btoa(binary)}` } } : {}),
       fetch: fetcher,
     }),
   );

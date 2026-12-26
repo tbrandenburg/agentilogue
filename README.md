@@ -96,13 +96,15 @@ Select **opencode** under **Run with** after restarting. Read the [ACP API behav
 
 ### Native — Supported for trusted-local use (opt-in)
 
-Use one trusted user's own projects and sessions on one machine. Both servers must bind to loopback; the opencode server requires HTTP Basic authentication and the exact configured app origin.
+Use one trusted user's own projects and sessions on one machine. Both servers must bind to loopback and the app must use the exact configured origin. Basic authentication is optional: the native chat connects directly when the server allows unauthenticated health checks, and asks for the server password when health checks return 401. Without Basic authentication, an untrusted webpage may be able to access the local server; use only in the trusted-local scope described below.
 
 Start the tested opencode server generation from the intended project directory (requires Bun):
 
 ```bash
-OPENCODE_SERVER_PASSWORD='choose-a-local-password' bunx --package opencode-ai@1.18.35 opencode serve --hostname 127.0.0.1 --cors http://localhost:3000
+bunx --package opencode-ai@1.18.35 opencode serve --hostname 127.0.0.1 --cors http://localhost:3000
 ```
+
+For Basic authentication, set `OPENCODE_SERVER_PASSWORD='choose-a-local-password'` before `opencode serve`.
 
 Configure the app server and restart:
 
@@ -112,7 +114,7 @@ OPENCODE_NATIVE_URL=http://127.0.0.1:4096
 OPENCODE_NATIVE_APP_ORIGIN=http://localhost:3000
 ```
 
-Select **opencode · Native** and enter the server password in the chat when prompted. Never put that password in app configuration or browser storage. Adjust the configured origin and server CORS together if you change the app port.
+Select **opencode · Native**. Passwordless servers connect directly; password-protected servers ask for the server password in the chat. Never put that password in app configuration or browser storage. Adjust the configured origin and server CORS together if you change the app port.
 
 Model and agent choices lock after the first message. If outage recovery fails, reload, re-enter the password and inspect partial work before retrying. Prompts are never automatically resent.
 
