@@ -18,6 +18,7 @@ export type {
 
 export {
   AgentInputSchema,
+  SessionConfigOptionSchema,
   AgentCapabilitiesSchema,
   PermissionOptionSchema,
   PermissionRequestSchema,
@@ -33,6 +34,7 @@ export {
 } from "./run";
 export type {
   AgentInput,
+  SessionConfigOption,
   AgentCapabilities,
   PermissionOption,
   PermissionRequest,

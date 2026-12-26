@@ -5,6 +5,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const provider = createOpenCodeProviderFromEnvironment();
+const trustedExternalOrigin = process.env.AGENT_TRUSTED_APP_ORIGIN;
 
-export const GET = createGetHandler(provider);
-export const POST = createPostHandler(provider);
+export const GET = createGetHandler(provider, trustedExternalOrigin);
+export const POST = createPostHandler(provider, trustedExternalOrigin);

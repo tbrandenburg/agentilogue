@@ -21,6 +21,7 @@ const busy = (port) =>
     .some((line) => line.split(/\s+/)[3]?.endsWith(`:${port}`));
 const port = Array.from({ length: 50 }, (_, index) => 14391 + index).find((value) => !busy(value));
 assert.ok(port, "no free port in 14391-14440");
+const trustedOrigin = "https://agentilogue.test";
 
 const built = existsSync(".next/BUILD_ID");
 const child = spawn(
@@ -33,7 +34,10 @@ const child = spawn(
     "-p",
     String(port),
   ],
-  { stdio: "ignore" },
+  {
+    stdio: "ignore",
+    env: { ...process.env, AGENT_TRUSTED_APP_ORIGIN: trustedOrigin },
+  },
 );
 console.log(`owned next ${built ? "start" : "dev"} pid ${child.pid} port ${port}`);
 const app = `http://127.0.0.1:${port}`;
@@ -43,7 +47,12 @@ const call = (base, rest = "", init = {}) =>
     redirect: "manual",
     signal: AbortSignal.timeout(30_000),
     ...init,
-    headers: { origin: app, ...init.headers },
+    headers: {
+      origin: trustedOrigin,
+      "x-forwarded-host": "agentilogue.test",
+      "x-forwarded-proto": "https",
+      ...init.headers,
+    },
   });
 
 try {

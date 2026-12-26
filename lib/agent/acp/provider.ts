@@ -1,5 +1,5 @@
 import * as acp from "@agentclientprotocol/sdk";
-import { runAcpPrompt } from "./client";
+import { AcpConfigurationError, runAcpPrompt } from "./client";
 import type { AcpCallbacks, AcpPromptConfig } from "./client";
 import { projectAcpUpdate } from "./update-projection";
 import {
@@ -16,6 +16,7 @@ import {
   type RunOutcome,
   type RunSnapshot,
   type RunTool,
+  type SessionConfigOption,
 } from "../contracts/run";
 import type { AgentProvider, StartRunRequest } from "../contracts/provider";
 import {
@@ -55,6 +56,7 @@ interface Run {
   readonly permissions: Map<string, PendingPermission>;
   readonly fallbackMessageId: string;
   snapshot: RunSnapshot;
+  configOptions: SessionConfigOption[];
   sessionId?: string;
   promptActive: boolean;
   cancelSent: boolean;
@@ -69,6 +71,8 @@ interface Run {
 const COMPLETED_RUN_RETENTION_MS = 30 * 60 * 1000;
 
 function errorMessage(error: unknown): string {
+  if (error instanceof AcpConfigurationError)
+    return "ACP session configuration was not accepted; review the advertised choices";
   return error instanceof acp.RequestError
     ? "ACP request failed; check server-side authentication and configuration"
     : "ACP connection ended without a terminal result";
@@ -79,6 +83,7 @@ export class AcpProvider implements AgentProvider {
   readonly id: string;
   private readonly runs = new Map<RunId, Run>();
   private readonly conversationSessions = new Map<ConversationId, ProviderSessionId>();
+  private readonly conversationOptions = new Map<ConversationId, SessionConfigOption[]>();
   private readonly activeConversations = new Set<ConversationId>();
   private readonly launch: AcpPromptConfig;
   private readonly cwd: string;
@@ -110,7 +115,9 @@ export class AcpProvider implements AgentProvider {
       session: {
         continuation: true,
         coldReattach: false,
-        modelSelection: false,
+        modelSelection: [...this.conversationOptions.values()].some((options) =>
+          options.some((option) => option.category === "model"),
+        ),
         agentSelection: false,
       },
       observation: {
@@ -128,7 +135,18 @@ export class AcpProvider implements AgentProvider {
     if (!RunIdSchema.safeParse(request.runId).success || this.runs.has(request.runId))
       throw new Error("Run ID is invalid or already exists");
     if (request.model !== undefined || request.agent !== undefined)
-      throw new Error("ACP model and agent overrides are disabled");
+      throw new Error(
+        "ACP model and agent overrides are unsupported; use advertised config options",
+      );
+    const advertised = this.conversationOptions.get(request.conversationId) ?? [];
+    for (const [configId, value] of Object.entries(request.configOptions ?? {})) {
+      const option = advertised.find((candidate) => candidate.id === configId);
+      const valid =
+        option?.type === "select"
+          ? typeof value === "string" && option.options.some((item) => item.value === value)
+          : option?.type === "boolean" && typeof value === "boolean";
+      if (!valid) throw new Error("ACP configuration choice is stale or was not advertised");
+    }
     if (request.input.length !== 1 || request.input[0]?.type !== "text")
       throw new Error("ACP currently accepts one text input");
     AgentInputSchema.array().min(1).max(32).parse(request.input);
@@ -139,6 +157,7 @@ export class AcpProvider implements AgentProvider {
       runId: request.runId,
       conversationId: request.conversationId,
       input: request.input,
+      ...(request.configOptions === undefined ? {} : { configOptions: request.configOptions }),
       ...(providerSessionId === undefined ? {} : { providerSessionId }),
     };
     const run = this.newRun(ownedRequest);
@@ -236,6 +255,7 @@ export class AcpProvider implements AgentProvider {
         parts: [],
         pendingPermissions: [],
       }),
+      configOptions: [],
     } as Run;
     return run;
   }
@@ -277,6 +297,7 @@ export class AcpProvider implements AgentProvider {
       tools: [...run.tools.values()],
       parts: [...run.parts],
       pendingPermissions: [...run.permissions.values()].map((permission) => permission.request),
+      configOptions: run.configOptions,
     };
     if (run.terminalOutcome) {
       if (run.terminalOutcome.kind === "unknown")
@@ -303,22 +324,28 @@ export class AcpProvider implements AgentProvider {
           ...(run.request.providerSessionId === undefined
             ? {}
             : { providerSessionId: run.request.providerSessionId }),
+          ...(run.request.configOptions === undefined
+            ? {}
+            : { configOptions: run.request.configOptions }),
         },
         prompt,
         {
           onUpdate: (update) => projectAcpUpdate(run, update, (event) => this.publish(run, event)),
           onPermission: (params) => this.requestPermission(run, params),
-          onSession: (sessionId, cancel) => {
+          onSession: (sessionId, cancel, configOptions = []) => {
             run.sessionId = sessionId;
             run.cancel = cancel;
+            run.configOptions = [...configOptions];
             if (run.cancellationAccepted) this.dispatchCancel(run);
             this.conversationSessions.set(
               run.request.conversationId,
               sessionId as ProviderSessionId,
             );
+            this.conversationOptions.set(run.request.conversationId, [...configOptions]);
             this.publish(run, {
               type: "session.bound",
               providerSessionId: sessionId as never,
+              configOptions: [...configOptions],
             });
           },
         },
@@ -331,7 +358,7 @@ export class AcpProvider implements AgentProvider {
         run,
         run.cancelFailure !== undefined
           ? { kind: "unknown", message: errorMessage(run.cancelFailure) }
-          : error instanceof acp.RequestError
+          : error instanceof acp.RequestError || error instanceof AcpConfigurationError
             ? { kind: "failed", message: errorMessage(error) }
             : { kind: "unknown", message: errorMessage(error) },
       );

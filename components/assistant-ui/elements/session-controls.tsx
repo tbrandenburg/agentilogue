@@ -158,7 +158,7 @@ export function SessionControls({
       <Picker
         label="Run with"
         value={selectedValue}
-        disabled={!hasAvailableTarget && !external?.available}
+        disabled={!hasAvailableTarget && !external}
         hint={
           !hasCodexApi
             ? "codex requires trusted-local server configuration, a pinned executable and a server-owned API key."
@@ -191,12 +191,12 @@ export function SessionControls({
           });
         }}
       >
-        {external?.available && (
-          <Select.Group className="my-1 border-y py-1">
-            <Select.GroupLabel className="px-2.5 py-1 text-xs font-medium text-foreground/80">
-              External agents
-            </Select.GroupLabel>
-            {external.connections.map((connection) => (
+        <Select.Group className="my-1 border-y py-1">
+          <Select.GroupLabel className="px-2.5 py-1 text-xs font-medium text-foreground/80">
+            External agents
+          </Select.GroupLabel>
+          {external?.available &&
+            external.connections.map((connection) => (
               <Option
                 key={connection.id}
                 value={`external:${connection.id}`}
@@ -205,9 +205,8 @@ export function SessionControls({
                 {connection.name} · {protocolLabel(connection.protocol)}
               </Option>
             ))}
-            <Option value="manage-external-agents">Manage External Agents…</Option>
-          </Select.Group>
-        )}
+          <Option value="manage-external-agents">Manage External Agents…</Option>
+        </Select.Group>
         {runTargets.map((runTarget) => (
           <Option
             key={runTarget.id}
@@ -218,9 +217,7 @@ export function SessionControls({
           </Option>
         ))}
       </Picker>
-      {external?.available && (
-        <AgentConnectionsDialog open={manageAgentsOpen} onOpenChange={setManageAgentsOpen} />
-      )}
+      <AgentConnectionsDialog open={manageAgentsOpen} onOpenChange={setManageAgentsOpen} />
       {providerControls}
     </div>
   );

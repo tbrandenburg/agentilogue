@@ -27,6 +27,8 @@ import {
   type AssistantProjection,
   type PermissionRecord,
 } from "./opencode-projection";
+import type { SessionConfigOption } from "@/lib/agent/contracts/run";
+import { Option, Picker } from "@/components/assistant-ui/elements/session-controls";
 
 export const AGENT_THREAD_COMPONENTS: ThreadComponents = {
   ComposerExtra: AgentilogueSessionControlsSlot,
@@ -66,6 +68,7 @@ export function OpenCodeSessionRuntime({
   const [isRunning, setIsRunning] = useState(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [isDisconnected, setIsDisconnected] = useState(false);
+  const [configOptions, setConfigOptions] = useState<SessionConfigOption[]>([]);
   const activeRunId = useRef<string | null>(null);
   const retryRun = useRef<(() => void) | null>(null);
   const projection = useRef<(AssistantProjection & { messageId: string; createdAt: Date }) | null>(
@@ -123,6 +126,7 @@ export function OpenCodeSessionRuntime({
         const previous =
           projection.current?.messageId === messageId ? projection.current.snapshot : undefined;
         const snapshot = applyAgentObservation(previous, observation);
+        setConfigOptions(snapshot.configOptions);
         if (observation.type === "snapshot") {
           const pendingIds = new Set<string>(
             observation.snapshot.pendingPermissions.map((permission) => permission.id),
@@ -203,7 +207,17 @@ export function OpenCodeSessionRuntime({
         const start = await fetch(endpoint, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ conversationId: session.id, input: [{ type: "text", text }] }),
+          body: JSON.stringify({
+            conversationId: session.id,
+            input: [{ type: "text", text }],
+            ...(configOptions.length === 0
+              ? {}
+              : {
+                  configOptions: Object.fromEntries(
+                    configOptions.map((option) => [option.id, option.currentValue]),
+                  ),
+                }),
+          }),
         });
         if (!start.ok) throw new Error(`${label} could not admit this run.`);
         runId = StartAgentRunReceiptSchema.parse(await start.json()).runId;
@@ -261,7 +275,7 @@ export function OpenCodeSessionRuntime({
         }
       }
     },
-    [consumeObservation, endpoint, label, runObserver, session.id],
+    [configOptions, consumeObservation, endpoint, label, runObserver, session.id],
   );
 
   const onRetry = useCallback(() => {
@@ -327,6 +341,57 @@ export function OpenCodeSessionRuntime({
     onCancel,
     onRespondToToolApproval,
   });
+  const configControls = configOptions.map((option) =>
+    option.type === "select" ? (
+      <Picker
+        key={option.id}
+        label={option.name}
+        value={option.currentValue}
+        disabled={isRunning}
+        hint={option.description ?? undefined}
+        formatValue={(value) =>
+          option.options.find((item) => item.value === value)?.name ?? option.currentValue
+        }
+        onValueChange={(value) => {
+          if (!option.options.some((item) => item.value === value)) return;
+          setConfigOptions((current) =>
+            current.map((item) =>
+              item.id === option.id && item.type === "select"
+                ? { ...item, currentValue: value }
+                : item,
+            ),
+          );
+        }}
+      >
+        {option.options.map((item) => (
+          <Option key={item.value} value={item.value}>
+            {item.name}
+          </Option>
+        ))}
+      </Picker>
+    ) : (
+      <Picker
+        key={option.id}
+        label={option.name}
+        value={String(option.currentValue)}
+        disabled={isRunning}
+        hint={option.description ?? undefined}
+        formatValue={(value) => (value === "true" ? "On" : "Off")}
+        onValueChange={(value) => {
+          setConfigOptions((current) =>
+            current.map((item) =>
+              item.id === option.id && item.type === "boolean"
+                ? { ...item, currentValue: value === "true" }
+                : item,
+            ),
+          );
+        }}
+      >
+        <Option value="true">On</Option>
+        <Option value="false">Off</Option>
+      </Picker>
+    ),
+  );
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <RunningStateReporter onRunningChange={reportRunning} />
@@ -354,6 +419,7 @@ export function OpenCodeSessionRuntime({
         hasOpenAIKey={hasOpenAIKey}
         hasOpenCodeApi={hasOpenCodeApi}
         hasCodexApi={hasCodexApi}
+        providerControls={configControls}
         onChange={onUpdate}
       >
         <Thread components={AGENT_THREAD_COMPONENTS} autoFocus={isActive} />

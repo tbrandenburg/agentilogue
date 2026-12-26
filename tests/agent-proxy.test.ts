@@ -10,6 +10,12 @@ import { after, before, describe, it } from "node:test";
 import { createAgentProxyHandler, guardedLookup, isPublicAddress } from "@/lib/agent-proxy";
 
 const APP = "http://localhost:3000";
+type ProxyObservation = {
+  headers: IncomingHttpHeaders;
+  method?: string;
+  url?: string;
+  body: string;
+};
 // "scheme/host/path?query" -> /<base64url(scheme://host)>/path?query; "!raw" bypasses encoding.
 const encode = (target: string) => {
   if (target.startsWith("!")) return target.slice(1);
@@ -23,10 +29,16 @@ const encode = (target: string) => {
 describe("agent proxy", () => {
   let server: Server;
   let port = 0;
-  let seen: { headers: IncomingHttpHeaders; method?: string; url?: string; body: string } | null =
-    null;
+  let calls = 0;
+  let seen: ProxyObservation | null = null;
   const open = createAgentProxyHandler(() => true);
   const strict = createAgentProxyHandler();
+  const hosted = createAgentProxyHandler(
+    () => true,
+    undefined,
+    undefined,
+    "https://agentilogue.test",
+  );
   const call = (
     handler: typeof open,
     target: string,
@@ -42,6 +54,7 @@ describe("agent proxy", () => {
 
   before(async () => {
     server = createServer(async (request, response) => {
+      calls++;
       let body = "";
       for await (const chunk of request) body += String(chunk);
       seen = { headers: request.headers, method: request.method, url: request.url, body };
@@ -127,6 +140,61 @@ describe("agent proxy", () => {
     );
     assert.equal(evil.status, 403);
     assert.equal(seen, null);
+  });
+
+  it("allows the configured forwarded HTTPS app origin for A2A proxy calls only", async () => {
+    const base = `http://127.0.0.1:${port}`;
+    const encoded = Buffer.from(base).toString("base64url");
+    const url = `${APP}/api/agent-proxy/${encoded}/message:send`;
+    const hostedHeaders = {
+      host: "127.0.0.1:8020",
+      origin: "https://agentilogue.test",
+      "x-forwarded-host": "agentilogue.test",
+      "x-forwarded-proto": "https",
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/json",
+    };
+    const request = (headers: Record<string, string>) =>
+      new Request(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "hosted-call",
+          method: "message/send",
+          params: { message: { role: "user", parts: [{ text: "hello" }] } },
+        }),
+      });
+
+    seen = null;
+    calls = 0;
+    const accepted = await hosted(request(hostedHeaders));
+    assert.equal(accepted.status, 201);
+    assert.deepEqual(await accepted.json(), { ok: true });
+    const received = seen as ProxyObservation | null;
+    assert.ok(received);
+    assert.equal(calls, 1);
+    assert.equal(received.url, "/message:send");
+    assert.equal(JSON.parse(received.body).method, "message/send");
+
+    const refererHeaders = { ...hostedHeaders, referer: "https://agentilogue.test/chat" };
+    delete (refererHeaders as Partial<typeof refererHeaders>).origin;
+    const refererCall = await hosted(request(refererHeaders));
+    assert.equal(refererCall.status, 201);
+    await refererCall.text();
+    assert.equal(calls, 2);
+
+    for (const invalid of [
+      { ...hostedHeaders, origin: "https://other.test" },
+      { ...refererHeaders, referer: "https://other.test/chat" },
+      { ...hostedHeaders, "x-forwarded-host": "other.test" },
+      { ...hostedHeaders, "x-forwarded-proto": "http" },
+      { ...hostedHeaders, "x-forwarded-host": "agentilogue.test, other.test" },
+    ]) {
+      assert.equal((await hosted(request(invalid))).status, 403);
+    }
+    assert.equal((await strict(request(hostedHeaders))).status, 403);
+    assert.equal(calls, 2);
   });
 
   it("forwards the token and allowlisted headers only, and passes the response through", async () => {

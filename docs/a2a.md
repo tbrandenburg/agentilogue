@@ -1,6 +1,6 @@
 # External A2A agents (experimental)
 
-Open **Run with** and choose **Manage External Agents…** under **External agents** to add an A2A profile in the same dialog as AG-UI. Enter the HTTPS server origin (HTTP on loopback only) (for example http://127.0.0.1:9999 or https://agent.example.com) or the full Agent Card URL of a path-hosted agent (for example http://127.0.0.1:9999/a2a/agents/foo/agent-card.json). Select the named connection in Run with. Enter a bearer token when required.
+Open **Run with** and choose **Manage External Agents…** under **External agents** to add an A2A profile in the same dialog as AG-UI. Management works when Agentilogue is served from localhost or a non-loopback HTTPS app origin. Enter the HTTPS server origin (HTTP on loopback only) (for example http://127.0.0.1:9999 or https://agent.example.com) or the full Agent Card URL of a path-hosted agent (for example http://127.0.0.1:9999/a2a/agents/foo/agent-card.json). Select the named connection in Run with. Enter a bearer token when required.
 
 Browsers send an `Origin` header, so the backend must explicitly allow the app origin. For example, `opencode-a2a-lite` rejects browser requests with 403 unless started with `--cors-origin <app origin>`; without it the external-agent dialog reports the Agent Card as unavailable.
 

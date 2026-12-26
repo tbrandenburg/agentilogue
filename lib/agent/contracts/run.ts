@@ -29,6 +29,33 @@ export const AgentInputSchema = z.discriminatedUnion("type", [
 ]);
 export type AgentInput = z.infer<typeof AgentInputSchema>;
 
+export const SessionConfigOptionSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    id: z.string().min(1).max(256),
+    name: z.string().min(1).max(512),
+    description: z.string().max(2048).optional(),
+    category: z.string().max(128).optional(),
+    type: z.literal("select"),
+    currentValue: z.string().min(1).max(256),
+    options: z.array(
+      z.strictObject({
+        value: z.string().min(1).max(256),
+        name: z.string().min(1).max(512),
+        description: z.string().max(2048).optional(),
+      }),
+    ),
+  }),
+  z.strictObject({
+    id: z.string().min(1).max(256),
+    name: z.string().min(1).max(512),
+    description: z.string().max(2048).optional(),
+    category: z.string().max(128).optional(),
+    type: z.literal("boolean"),
+    currentValue: z.boolean(),
+  }),
+]);
+export type SessionConfigOption = Readonly<z.infer<typeof SessionConfigOptionSchema>>;
+
 /**
  * Capabilities describe the *configured integration*, not protocol branding.
  * "durable" is only true when the application has implemented persistence.
@@ -136,7 +163,11 @@ export const AgentRunEventSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("permission.requested"), permission: PermissionRequestSchema }),
   z.strictObject({ type: z.literal("permission.resolved"), permissionId: PermissionIdSchema }),
-  z.strictObject({ type: z.literal("session.bound"), providerSessionId: ProviderSessionIdSchema }),
+  z.strictObject({
+    type: z.literal("session.bound"),
+    providerSessionId: ProviderSessionIdSchema,
+    configOptions: z.array(SessionConfigOptionSchema),
+  }),
   z.strictObject({ type: z.literal("run.finished"), outcome: RunOutcomeSchema }),
 ]);
 export type AgentRunEvent = Readonly<z.infer<typeof AgentRunEventSchema>>;
@@ -173,6 +204,7 @@ const SnapshotBaseSchema = z.strictObject({
   runId: RunIdSchema,
   conversationId: ConversationIdSchema,
   providerSessionId: ProviderSessionIdSchema.optional(),
+  configOptions: z.array(SessionConfigOptionSchema).default([]),
   lastSequence: z.number().int().nonnegative(),
   messages: z.array(RunMessageSchema),
   tools: z.array(RunToolSchema),

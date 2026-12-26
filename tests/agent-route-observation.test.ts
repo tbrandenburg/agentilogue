@@ -59,6 +59,7 @@ describe("agent observation route", () => {
           tools: [],
           parts: [],
           pendingPermissions: [],
+          configOptions: [],
         },
       };
     };

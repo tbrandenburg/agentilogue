@@ -18,13 +18,24 @@ import {
   Picker,
   SessionControls,
 } from "@/components/assistant-ui/elements/session-controls";
+import { ExternalConnectionsProvider } from "@/components/agent-connections";
 
 type RenderOptions = {
   runTarget: SessionControlsConfig["runTarget"];
   providerControls?: ReactNode;
   messages?: ThreadMessageLike[];
   hasOpenAIKey?: boolean;
+  hasOpenCodeApi?: boolean;
+  hasCodexApi?: boolean;
 };
+
+function containsOption(children: ReactNode, value: string): boolean {
+  return Children.toArray(children).some((child) => {
+    if (!isValidElement<{ children?: ReactNode; value?: string }>(child)) return false;
+    if (child.type === Option) return child.props.value === value;
+    return containsOption(child.props.children, value);
+  });
+}
 
 function renderControls(options: RenderOptions) {
   const config: SessionControlsConfig = {
@@ -44,15 +55,20 @@ function renderControls(options: RenderOptions) {
       AssistantRuntimeProvider,
       { runtime },
       createElement(
-        SessionControlsProvider,
-        {
-          config,
-          providerControls: options.providerControls,
-          hasOpenAIKey: options.hasOpenAIKey ?? true,
-          hasOpenCodeApi: true,
-          onChange: () => {},
-        },
-        createElement(AgentilogueSessionControlsSlot),
+        ExternalConnectionsProvider,
+        { boundIds: [] },
+        createElement(
+          SessionControlsProvider,
+          {
+            config,
+            providerControls: options.providerControls,
+            hasOpenAIKey: options.hasOpenAIKey ?? true,
+            hasOpenCodeApi: options.hasOpenCodeApi ?? true,
+            hasCodexApi: options.hasCodexApi,
+            onChange: () => {},
+          },
+          createElement(AgentilogueSessionControlsSlot),
+        ),
       ),
     );
   }
@@ -119,7 +135,7 @@ describe("provider-local session controls render state", () => {
     assert.match(html, /sm:flex-nowrap/);
   });
 
-  it("defines the empty target state without a None option", () => {
+  it("keeps external-agent management visible before profiles load and when no run target is configured", () => {
     function Inspect() {
       const tree = SessionControls({
         config: {
@@ -136,10 +152,8 @@ describe("provider-local session controls render state", () => {
         (child) => isValidElement(child) && child.type === Picker,
       );
       assert.ok(isValidElement<Parameters<typeof Picker>[0]>(picker));
-      assert.equal(picker.props.value, "");
-      assert.equal(picker.props.disabled, true);
-      assert.equal(picker.props.formatValue(""), "No agents available");
-      assert.doesNotMatch(renderToStaticMarkup(tree), />None</);
+      assert.equal(picker.props.disabled, false);
+      assert.equal(containsOption(picker.props.children, "manage-external-agents"), true);
       return tree;
     }
 
@@ -149,9 +163,16 @@ describe("provider-local session controls render state", () => {
         convertMessage: (message) => message,
         onNew: async () => {},
       });
-      return createElement(AssistantRuntimeProvider, { runtime }, createElement(Inspect));
+      return createElement(
+        AssistantRuntimeProvider,
+        { runtime },
+        createElement(ExternalConnectionsProvider, { boundIds: [] }, createElement(Inspect)),
+      );
     }
-    assert.match(renderToStaticMarkup(createElement(Harness)), /No agents available/);
+    const html = renderToStaticMarkup(createElement(Harness));
+
+    assert.match(html, /No agents available/);
+    assert.doesNotMatch(html, />None</);
   });
 
   it("requires an assistant runtime around provider-specific controls", () => {
@@ -168,14 +189,26 @@ describe("provider-local session controls render state", () => {
     assert.throws(() => renderToStaticMarkup(controls), /AssistantRuntimeProvider|AuiProvider/);
   });
 
-  it("shows no provider selectors for ACP while session config selection is unimplemented", () => {
-    const html = renderControls({ runTarget: "opencode:cli" });
-
+  it("shows only explicitly supplied ACP config options and no fabricated agent selector", () => {
+    const configControl = (label: string, value: string) =>
+      createElement(Picker, {
+        key: label,
+        label,
+        value,
+        formatValue: (selected) => selected,
+        onValueChange: () => {},
+        children: createElement(Option, { value, children: value }),
+      });
+    const html = renderControls({
+      runTarget: "opencode:cli",
+      providerControls: [configControl("Model", "model-2"), configControl("Session Mode", "code")],
+    });
     assert.match(html, /Run with/);
     assert.match(html, /opencode \(ACP\)/);
     assert.doesNotMatch(html, /opencode · Native|useOpenCodeRuntime/);
     assert.doesNotMatch(html, /aria-label="Agent"/);
-    assert.doesNotMatch(html, /aria-label="Model"/);
+    assert.match(html, /aria-label="Model"/);
+    assert.match(html, /aria-label="Session Mode"/);
   });
 
   it("keeps Run with available for management while an existing conversation is locked", () => {

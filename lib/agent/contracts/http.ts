@@ -13,6 +13,10 @@ export const StartAgentRunBodySchema = z.strictObject({
   input: z.array(AgentInputSchema).min(1).max(32),
   model: z.string().min(1).max(256).optional(),
   agent: z.string().min(1).max(256).optional(),
+  configOptions: z
+    .record(z.string().min(1).max(256), z.union([z.string().min(1).max(256), z.boolean()]))
+    .refine((options) => Object.keys(options).length <= 64)
+    .optional(),
 });
 export type StartAgentRunBody = z.infer<typeof StartAgentRunBodySchema>;
 
