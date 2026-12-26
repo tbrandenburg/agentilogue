@@ -172,7 +172,10 @@ describe("assistant-ui copied-source drift check", () => {
       checkedInManifest.files.flatMap((file) =>
         file.approvedPatches.map((patch) => [file.path, patch.name]),
       ),
-      [["components/assistant-ui/elements/thread.aui.tsx", "External agent content slots"]],
+      [
+        ["components/assistant-ui/elements/thread.aui.tsx", "External agent content slots"],
+        ["components/assistant-ui/elements/thread.aui.tsx", "Quiet overflow scrollbar"],
+      ],
     );
     assert.equal(
       checkedInManifest.files.some((file) => file.path.endsWith("session-controls.tsx")),

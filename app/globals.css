@@ -131,3 +131,36 @@
     font-optical-sizing: auto;
   }
 }
+
+.aui-thread-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.aui-thread-scrollbar:hover,
+.aui-thread-scrollbar:focus-visible,
+.aui-thread-scrollbar[data-scrolling="true"] {
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 48%, transparent) transparent;
+}
+
+.aui-thread-scrollbar::-webkit-scrollbar {
+  width: 8px;
+}
+
+.aui-thread-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.aui-thread-scrollbar::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  background-clip: padding-box;
+}
+
+.aui-thread-scrollbar:hover::-webkit-scrollbar-thumb,
+.aui-thread-scrollbar:focus-visible::-webkit-scrollbar-thumb,
+.aui-thread-scrollbar[data-scrolling="true"]::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--muted-foreground) 48%, transparent);
+  background-clip: padding-box;
+}
