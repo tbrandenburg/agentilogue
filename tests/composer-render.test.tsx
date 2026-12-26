@@ -6,7 +6,7 @@ import {
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AGENT_THREAD_COMPONENTS } from "@/app/opencode-session";
+import { AGENT_THREAD_COMPONENTS } from "@/app/acp-session";
 import { Thread, type ThreadComponents } from "@/components/assistant-ui/elements/thread.aui";
 import {
   AgentilogueSessionControlsSlot,

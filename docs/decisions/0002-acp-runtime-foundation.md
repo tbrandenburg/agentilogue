@@ -29,9 +29,9 @@ Counts include comments/blank lines, excluding tests, fixtures, upstream compone
 | `lib/agent/opencode/provider.ts`          |       437 |        437 | Admission, sessions/leases, snapshots, control races, outcomes/retention             |
 | `lib/agent/opencode/update-projection.ts` |        79 |         79 | Message/tool identity and interleaving                                               |
 | `lib/agent/http-handlers.ts`              |       173 |        173 | Origin/schema boundary and independent observation                                   |
-| `app/opencode-session.tsx`                |       355 |        355 | assistant-ui runtime and controls                                                    |
-| `app/opencode-observer.ts`                |        72 |         72 | Bounded reconnect                                                                    |
-| `app/opencode-projection.ts`              |       226 |        226 | Sequenced observations to UI state                                                   |
+| `app/acp-session.tsx`                     |       355 |        355 | assistant-ui runtime and controls                                                    |
+| `app/acp-observer.ts`                     |        72 |         72 | Bounded reconnect                                                                    |
+| `app/acp-projection.ts`                   |       226 |        226 | Sequenced observations to UI state                                                   |
 | **Total**                                 | **1,448** |  **1,448** | ACP-specific backend subset: **622**                                                 |
 
 The plausible replacement seam is the **106-line client**, not the entire client/provider pair. Deleting it leaves **1,342 inspected lines** before adding acpx store/handle adaptation, event projection, exact-option bridging, stop mapping, and shutdown ownership. This is a retained-responsibility estimate, not a claim that a hypothetical migration keeps every line verbatim.

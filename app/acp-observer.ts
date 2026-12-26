@@ -10,7 +10,7 @@ export function hasTerminalProjection(
   return projection?.messageId === messageId && projection.snapshot.phase !== "running";
 }
 
-export async function observeOpenCodeRun(
+export async function observeAcpRun(
   runId: string,
   onObservation: (observation: unknown) => void,
   onConnectionState: (state: "connected" | "reconnecting" | "disconnected") => void,
@@ -27,7 +27,7 @@ export async function observeOpenCodeRun(
         signal: controller.signal,
       });
       if (response.status === 403 || response.status === 404) throw new PermanentObserverError();
-      if (!response.ok || !response.body) throw new Error("opencode observer is unavailable.");
+      if (!response.ok || !response.body) throw new Error("ACP observer is unavailable.");
       onConnectionState("connected");
       const reader = response.body
         .pipeThrough(new AssistantTransportDecoder({ strict: true }))
@@ -37,12 +37,12 @@ export async function observeOpenCodeRun(
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          if (value.type === "error") throw new Error("opencode observer reported an error.");
+          if (value.type === "error") throw new Error("ACP observer reported an error.");
           if (value.type !== "update-state") continue;
           for (const operation of value.operations) {
             if (operation.type !== "set" || operation.path.length !== 0) continue;
             const observation = RunObservationSchema.safeParse(operation.value);
-            if (!observation.success) throw new Error("opencode sent an invalid observation.");
+            if (!observation.success) throw new Error("ACP sent an invalid observation.");
             onObservation(observation.data);
             if (
               observation.data.type === "snapshot"
@@ -56,7 +56,7 @@ export async function observeOpenCodeRun(
         reader.releaseLock();
       }
       if (finished) return;
-      throw new Error("opencode observer ended before a terminal result.");
+      throw new Error("ACP observer ended before a terminal result.");
     } catch (error) {
       controller.abort();
       if (error instanceof PermanentObserverError || attempt >= MAX_RETRIES) {

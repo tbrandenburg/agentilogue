@@ -33,11 +33,11 @@ export function applyAgentObservation(
       (snapshot.runId !== observation.snapshot.runId ||
         observation.snapshot.lastSequence < snapshot.lastSequence)
     )
-      throw new Error("opencode observer snapshot does not continue the active run");
+      throw new Error("ACP observer snapshot does not continue the active run");
     return observation.snapshot;
   }
   if (!snapshot || observation.sequence !== snapshot.lastSequence + 1)
-    throw new Error("opencode observation sequence is not contiguous");
+    throw new Error("ACP observation sequence is not contiguous");
 
   const event = AgentRunEventSchema.parse(observation.event);
   const base = { ...snapshot, lastSequence: observation.sequence };
@@ -131,7 +131,7 @@ export function assistantMessageFromSnapshot(
   messageId: string,
   permissions: ReadonlyMap<string, PermissionRecord>,
   createdAt: Date,
-  label = "opencode",
+  label = "ACP agent",
 ): ThreadMessageLike {
   const parts = [...snapshot.parts];
   for (const permission of snapshot.pendingPermissions) {
