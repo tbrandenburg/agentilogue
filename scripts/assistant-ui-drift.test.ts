@@ -175,6 +175,10 @@ describe("assistant-ui copied-source drift check", () => {
       [
         ["components/assistant-ui/elements/thread.aui.tsx", "External agent content slots"],
         ["components/assistant-ui/elements/thread.aui.tsx", "Quiet overflow scrollbar"],
+        [
+          "components/assistant-ui/elements/thread.aui.tsx",
+          "Remove app-rendered welcome suggestions",
+        ],
       ],
     );
     assert.equal(
