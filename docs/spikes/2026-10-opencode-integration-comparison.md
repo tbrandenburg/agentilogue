@@ -51,9 +51,9 @@ JSON
 ### A — ACP in the application
 
 ```sh
-AGENT_API_ENABLED=1 \
+OPENCODE_ACP_ENABLED=1 \
 AGENT_TRUSTED_LOCAL=1 \
-OPENCODE_CWD=/absolute/disposable/project \
+OPENCODE_ACP_CWD=/absolute/disposable/project \
 bun run dev -- --hostname 127.0.0.1 --port 3320
 ```
 

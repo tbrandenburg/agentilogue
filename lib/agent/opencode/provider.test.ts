@@ -2,8 +2,34 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AcpCallbacks as OpenCodeAcpCallbacks } from "../acp/client";
-import { OpenCodeProvider } from "./provider";
+import { createOpenCodeProviderFromEnvironment, OpenCodeProvider } from "./provider";
 import { RunIdSchema, ConversationIdSchema } from "../contracts/identifiers";
+
+describe("OpenCode ACP environment configuration", () => {
+  it("uses namespaced settings for opt-in and project configuration", () => {
+    const provider = createOpenCodeProviderFromEnvironment({
+      NODE_ENV: "test",
+      OPENCODE_ACP_ENABLED: "1",
+      AGENT_TRUSTED_LOCAL: "1",
+      OPENCODE_ACP_CWD: "/tmp/project",
+      OPENCODE_ACP_EXECUTABLE: "/usr/bin/opencode",
+    });
+
+    assert.ok(provider instanceof OpenCodeProvider);
+  });
+
+  it("does not accept the previous generic opt-in and project settings", () => {
+    const provider = createOpenCodeProviderFromEnvironment({
+      NODE_ENV: "test",
+      AGENT_API_ENABLED: "1",
+      AGENT_TRUSTED_LOCAL: "1",
+      OPENCODE_CWD: "/tmp/project",
+      OPENCODE_EXECUTABLE: "/usr/bin/opencode",
+    });
+
+    assert.equal(provider, undefined);
+  });
+});
 
 describe("OpenCodeProvider admission and observation", () => {
   const makeRequest = (runId: string, conversationId: string) => ({
