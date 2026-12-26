@@ -16,12 +16,15 @@ const json = (value: unknown, status = 200) =>
     headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
   });
 
-export const isTrustedLocalRequest = (request: Request, requireJson: boolean): boolean => {
+export const isTrustedLocalRequest = (
+  request: Request,
+  requireJson: boolean,
+  trustedExternalOrigin?: string,
+): boolean => {
   const host = request.headers.get("host");
   const origin = request.headers.get("origin");
   const referer = request.headers.get("referer");
   if (!host || (!origin && !referer)) return false;
-  if (!/^localhost(?::\d+)?$|^127\.0\.0\.1(?::\d+)?$/i.test(host)) return false;
   if (
     requireJson &&
     request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !==
@@ -30,24 +33,53 @@ export const isTrustedLocalRequest = (request: Request, requireJson: boolean): b
     return false;
   try {
     const url = new URL(request.url);
-    const requestOrigin = origin ?? referer;
-    if (!requestOrigin) return false;
-    const parsedSource = new URL(requestOrigin);
-    const expectedOrigin = `http://${host.toLowerCase()}`;
-    return (
-      url.protocol === "http:" &&
-      parsedSource.origin === expectedOrigin &&
-      (!request.headers.has("sec-fetch-site") ||
-        request.headers.get("sec-fetch-site") === "same-origin")
-    );
+    const sourceHeader = origin ?? referer ?? "";
+    const parsedSource = new URL(sourceHeader);
+    if (origin && parsedSource.origin !== origin) return false;
+    const source = parsedSource.origin;
+    if (
+      request.headers.has("sec-fetch-site") &&
+      request.headers.get("sec-fetch-site") !== "same-origin"
+    )
+      return false;
+
+    if (trustedExternalOrigin !== undefined) {
+      const configured = new URL(trustedExternalOrigin);
+      if (
+        configured.protocol !== "https:" ||
+        configured.origin !== trustedExternalOrigin ||
+        configured.username ||
+        configured.password
+      )
+        return false;
+      const forwardedHost = request.headers.get("x-forwarded-host");
+      const forwardedProto = request.headers.get("x-forwarded-proto");
+      if (
+        !forwardedHost ||
+        forwardedHost.includes(",") ||
+        forwardedHost.toLowerCase() !== configured.host.toLowerCase() ||
+        forwardedProto?.toLowerCase() !== "https" ||
+        (host.toLowerCase() !== configured.host.toLowerCase() &&
+          !/^localhost(?::\d+)?$|^127\.0\.0\.1(?::\d+)?$/i.test(host)) ||
+        source !== configured.origin
+      )
+        return false;
+      return true;
+    }
+
+    if (!/^localhost(?::\d+)?$|^127\.0\.0\.1(?::\d+)?$/i.test(host)) return false;
+    return url.protocol === "http:" && source === `http://${host.toLowerCase()}`;
   } catch {
     return false;
   }
 };
 
-export function createPostHandler(postProvider: AgentProvider | undefined) {
+export function createPostHandler(
+  postProvider: AgentProvider | undefined,
+  trustedExternalOrigin?: string,
+) {
   return async function POST(request: Request) {
-    if (!isTrustedLocalRequest(request, true))
+    if (!isTrustedLocalRequest(request, true, trustedExternalOrigin))
       return json({ error: "Untrusted agent request" }, 403);
     if (!postProvider) return json({ error: "Agent API is disabled" }, 404);
     let body: unknown;
@@ -100,9 +132,12 @@ export function createPostHandler(postProvider: AgentProvider | undefined) {
   };
 }
 
-export function createGetHandler(getProvider: AgentProvider | undefined) {
+export function createGetHandler(
+  getProvider: AgentProvider | undefined,
+  trustedExternalOrigin?: string,
+) {
   return async function GET(request: Request) {
-    if (!isTrustedLocalRequest(request, false))
+    if (!isTrustedLocalRequest(request, false, trustedExternalOrigin))
       return json({ error: "Untrusted agent request" }, 403);
     if (!getProvider) return json({ error: "Agent API is disabled" }, 404);
     const url = new URL(request.url);

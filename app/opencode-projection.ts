@@ -104,7 +104,11 @@ export function applyAgentObservation(
       ),
     });
   if (event.type === "session.bound")
-    return RunSnapshotSchema.parse({ ...base, providerSessionId: event.providerSessionId });
+    return RunSnapshotSchema.parse({
+      ...base,
+      providerSessionId: event.providerSessionId,
+      configOptions: event.configOptions,
+    });
 
   const outcome = event.outcome;
   if (outcome.kind === "unknown")

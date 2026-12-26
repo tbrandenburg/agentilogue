@@ -14,12 +14,22 @@ const controlBody = JSON.stringify({
 });
 
 function setup() {
-  const calls = { start: 0, observe: 0, cancel: 0, respond: 0 };
+  const calls = {
+    start: 0,
+    observe: 0,
+    cancel: 0,
+    respond: 0,
+    configOptions: undefined as unknown,
+  };
   const provider = {
     id: "test",
     describe: () => ({}),
-    start: async (run: { runId: string }) => {
+    start: async (run: {
+      runId: string;
+      configOptions?: Readonly<Record<string, string | boolean>>;
+    }) => {
       calls.start++;
+      calls.configOptions = run.configOptions;
       return { runId: run.runId };
     },
     observe: () => {
@@ -35,7 +45,12 @@ function setup() {
       return "dispatched" as const;
     },
   } as unknown as AgentProvider;
-  return { calls, post: createPostHandler(provider), get: createGetHandler(provider) };
+  return {
+    calls,
+    provider,
+    post: createPostHandler(provider),
+    get: createGetHandler(provider),
+  };
 }
 
 function request(
@@ -57,7 +72,42 @@ it("accepts a valid same-origin localhost JSON start request", async () => {
   const response = await post(request(startBody, sameOriginHeaders));
 
   assert.equal(response.status, 202);
-  assert.deepEqual(calls, { start: 1, observe: 0, cancel: 0, respond: 0 });
+  assert.deepEqual(calls, {
+    start: 1,
+    observe: 0,
+    cancel: 0,
+    respond: 0,
+    configOptions: undefined,
+  });
+});
+
+it("passes advertised config values through the shared ACP route handler", async () => {
+  const { calls, post } = setup();
+  const response = await post(
+    request(
+      JSON.stringify({
+        conversationId: "conversation-1",
+        input: [{ type: "text", text: "hello" }],
+        configOptions: { model: "model-2", brave_mode: true },
+      }),
+      sameOriginHeaders,
+    ),
+  );
+  assert.equal(response.status, 202);
+  assert.deepEqual(calls.configOptions, { model: "model-2", brave_mode: true });
+
+  const invalid = await post(
+    request(
+      JSON.stringify({
+        conversationId: "conversation-1",
+        input: [{ type: "text", text: "hello" }],
+        configOptions: { model: ["model-2"] },
+      }),
+      sameOriginHeaders,
+    ),
+  );
+  assert.equal(invalid.status, 400);
+  assert.equal(calls.start, 1);
 });
 
 it("accepts the configured loopback application host", async () => {
@@ -76,6 +126,93 @@ it("accepts the configured loopback application host", async () => {
 
   assert.equal(response.status, 202);
   assert.equal(calls.start, 1);
+});
+
+it("accepts only the explicitly configured forwarded HTTPS app origin", async () => {
+  const { calls, provider } = setup();
+  const headers = {
+    host: "127.0.0.1:8020",
+    origin: "https://agentilogue.test",
+    "x-forwarded-host": "agentilogue.test",
+    "x-forwarded-proto": "https",
+    "content-type": "application/json",
+  };
+  const post = createPostHandler(provider, "https://agentilogue.test");
+  const response = await post(request(startBody, headers));
+
+  assert.equal(response.status, 202);
+  assert.equal(calls.start, 1);
+  const browserControlledLaunch = await post(
+    request(
+      JSON.stringify({
+        conversationId: "conversation-2",
+        input: [{ type: "text", text: "hello" }],
+        executable: "/tmp/attacker",
+        args: ["--unsafe"],
+        cwd: "/tmp",
+        environment: { CODEX_API_KEY: "browser-value" },
+        sessionId: "native-session",
+      }),
+      headers,
+    ),
+  );
+  assert.equal(browserControlledLaunch.status, 400);
+  assert.equal(calls.start, 1);
+  for (const invalid of [
+    { ...headers, origin: "https://other.test" },
+    { ...headers, "x-forwarded-host": "other.test" },
+    { ...headers, "x-forwarded-proto": "http" },
+    { ...headers, "x-forwarded-host": "agentilogue.test, other.test" },
+  ]) {
+    const rejected = await post(request(startBody, invalid));
+    assert.equal(rejected.status, 403);
+  }
+  assert.equal(calls.start, 1);
+});
+
+it("rejects the external origin when no explicit policy is configured", async () => {
+  const { calls, post } = setup();
+  const response = await post(
+    request(startBody, {
+      host: "127.0.0.1:8020",
+      origin: "https://agentilogue.test",
+      "x-forwarded-host": "agentilogue.test",
+      "x-forwarded-proto": "https",
+      "content-type": "application/json",
+    }),
+  );
+  assert.equal(response.status, 403);
+  assert.equal(calls.start, 0);
+});
+
+it("applies the configured external origin policy to observation requests", async () => {
+  const { calls, provider } = setup();
+  const get = createGetHandler(provider, "https://agentilogue.test");
+  const url = "http://127.0.0.1:8020/api/agent?runId=00000000-0000-4000-8000-000000000000";
+  const valid = await get(
+    new Request(url, {
+      headers: {
+        host: "127.0.0.1:8020",
+        origin: "https://agentilogue.test",
+        "x-forwarded-host": "agentilogue.test",
+        "x-forwarded-proto": "https",
+      },
+    }),
+  );
+  assert.equal(valid.status, 404);
+  assert.equal(calls.observe, 1);
+  const invalid = await get(
+    new Request(url, {
+      headers: {
+        host: "127.0.0.1:8020",
+        origin: "https://unconfigured.test",
+        "x-forwarded-host": "agentilogue.test",
+        "x-forwarded-proto": "https",
+      },
+    }),
+  );
+  assert.equal(invalid.status, 403);
+  assert.equal(calls.observe, 1);
 });
 
 it("accepts same-origin browser requests that omit Origin but send a matching Referer", async () => {
@@ -100,7 +237,13 @@ it("rejects foreign or missing Origin before start and control dispatch", async 
 
     assert.equal(start.status, 403);
     assert.equal(control.status, 403);
-    assert.deepEqual(calls, { start: 0, observe: 0, cancel: 0, respond: 0 });
+    assert.deepEqual(calls, {
+      start: 0,
+      observe: 0,
+      cancel: 0,
+      respond: 0,
+      configOptions: undefined,
+    });
   }
 });
 
@@ -128,7 +271,13 @@ it("rejects unsupported content type before provider calls", async () => {
   );
 
   assert.equal(response.status, 403);
-  assert.deepEqual(calls, { start: 0, observe: 0, cancel: 0, respond: 0 });
+  assert.deepEqual(calls, {
+    start: 0,
+    observe: 0,
+    cancel: 0,
+    respond: 0,
+    configOptions: undefined,
+  });
 });
 
 it("rejects unexpected or mismatched Host before provider calls", async () => {
@@ -137,7 +286,13 @@ it("rejects unexpected or mismatched Host before provider calls", async () => {
     const response = await post(request(startBody, { ...sameOriginHeaders, host }));
 
     assert.equal(response.status, 403);
-    assert.deepEqual(calls, { start: 0, observe: 0, cancel: 0, respond: 0 });
+    assert.deepEqual(calls, {
+      start: 0,
+      observe: 0,
+      cancel: 0,
+      respond: 0,
+      configOptions: undefined,
+    });
   }
 });
 

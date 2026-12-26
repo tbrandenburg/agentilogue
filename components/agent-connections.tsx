@@ -15,7 +15,6 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
   bearerAllowed,
-  isLocalAgentOrigin,
   parseAgentConnection,
   parseAgentConnections,
   protocolLabel,
@@ -41,7 +40,6 @@ export function ExternalConnectionsProvider({
   const [connections, setConnections] = useState<AgentConnection[]>([]);
   const [available, setAvailable] = useState(false);
   useEffect(() => {
-    if (!isLocalAgentOrigin(window.location.origin)) return;
     try {
       setConnections(parseAgentConnections(localStorage.getItem(key)));
     } catch {

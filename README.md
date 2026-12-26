@@ -73,7 +73,7 @@ Choose a backend in a fresh chat using **Run with**. Capabilities and lifecycle 
 | AG-UI           | Experimental       | [AG-UI guide](docs/ag-ui.md)     |
 | A2A             | Experimental       | [A2A guide](docs/a2a.md)         |
 
-AG-UI and A2A await backend-specific browser and lifecycle acceptance. Pi, Claude Code and GitHub Copilot are not yet available.
+AG-UI and A2A await backend-specific browser and lifecycle acceptance. External-agent management is available on localhost and non-loopback HTTPS app origins; connection profiles are stored separately per browser origin. Pi, Claude Code and GitHub Copilot are not yet available.
 
 ## Optional local opencode integrations
 
