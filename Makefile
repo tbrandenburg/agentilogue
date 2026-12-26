@@ -1,4 +1,9 @@
-.PHONY: format lint audit test build release publish assistant-ui-upstream-check e2e-heym
+.PHONY: run format lint audit test build release publish assistant-ui-upstream-check e2e-heym
+
+PORT ?= 8020
+
+run:
+	bun run dev -- --port $(PORT)
 
 format:
 	bun run format
