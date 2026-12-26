@@ -6,6 +6,20 @@ agentilogue is a minimal agent chat UI that should work with different agent run
 
 The project starts from the assistant-ui minimal template. The existing AI SDK + OpenAI path is a first-class supported integration, not temporary scaffolding.
 
+## Make targets
+
+- `make run` — start the development server on port `8020` by default; use `make run PORT=3000` to override.
+- `make stop` — stop the process listening on port `8020` by default; use `make stop PORT=3000` to override.
+- `make format` — check formatting.
+- `make lint` — run lint checks.
+- `make audit` — audit Bun dependencies.
+- `make test` — run the unit and integration test suite.
+- `make e2e-heym` — run the HeyMCP A2A end-to-end test.
+- `make build` — create a production build.
+- `make assistant-ui-upstream-check` — check assistant-ui source against upstream.
+- `make release BUMP=MAJOR|MINOR|PATCH` — bump the package version, push the commit and tag, and create a GitHub release. Requires a clean working tree.
+- `make publish` — publish the package to npm; npm authentication must be configured.
+
 ## Working rules
 
 - Keep changes small and understandable.
