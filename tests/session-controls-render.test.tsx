@@ -178,6 +178,45 @@ describe("provider-local session controls render state", () => {
     assert.doesNotMatch(html, /aria-label="Model"/);
   });
 
+  it("keeps Run with available for management while an existing conversation is locked", () => {
+    function Inspect() {
+      const tree = SessionControls({
+        config: {
+          projectName: "test-project",
+          openCodeProjectName: "test-project",
+          runTarget: "opencode:cli",
+        },
+        hasOpenAIKey: true,
+        hasOpenCodeApi: true,
+        onChange: () => {},
+      });
+      const picker = Children.toArray(tree.props.children).find(
+        (child) => isValidElement(child) && child.type === Picker,
+      );
+      assert.ok(isValidElement<Parameters<typeof Picker>[0]>(picker));
+      assert.equal(picker.props.disabled, false);
+      const opencode = Children.toArray(picker.props.children).find(
+        (child) =>
+          isValidElement<Parameters<typeof Option>[0]>(child) &&
+          child.type === Option &&
+          child.props.value === "opencode:cli",
+      );
+      assert.ok(isValidElement<Parameters<typeof Option>[0]>(opencode));
+      assert.equal(opencode.props.disabled, true);
+      return tree;
+    }
+
+    function Harness() {
+      const runtime = useExternalStoreRuntime<ThreadMessageLike>({
+        messages: [{ id: "existing", role: "user", content: [{ type: "text", text: "Existing" }] }],
+        convertMessage: (message) => message,
+        onNew: async () => {},
+      });
+      return createElement(AssistantRuntimeProvider, { runtime }, createElement(Inspect));
+    }
+    assert.match(renderToStaticMarkup(createElement(Harness)), /Run with/);
+  });
+
   it("renders AI SDK model controls only in the AI SDK provider slot", () => {
     const controls = createElement(AiSdkSessionControls, {
       config: {

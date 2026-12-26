@@ -158,7 +158,7 @@ export function SessionControls({
       <Picker
         label="Run with"
         value={selectedValue}
-        disabled={locked || (!hasAvailableTarget && !external?.available)}
+        disabled={!hasAvailableTarget && !external?.available}
         hint={
           !hasCodexApi
             ? "codex requires trusted-local server configuration, a pinned executable and a server-owned API key."
@@ -173,12 +173,12 @@ export function SessionControls({
               : (runTargets.find((runTarget) => runTarget.id === value)?.label ?? value)
         }
         onValueChange={(value) => {
-          if (locked) return;
-          const connection = external?.connections.find((item) => `external:${item.id}` === value);
           if (value === "manage-external-agents") {
             setManageAgentsOpen(true);
             return;
           }
+          if (locked) return;
+          const connection = external?.connections.find((item) => `external:${item.id}` === value);
           if (value.startsWith("external:") && !connection) return;
           onChange({
             runTarget: connection
@@ -200,7 +200,7 @@ export function SessionControls({
               <Option
                 key={connection.id}
                 value={`external:${connection.id}`}
-                disabled={!external.available}
+                disabled={locked || !external.available}
               >
                 {connection.name} · {protocolLabel(connection.protocol)}
               </Option>
@@ -212,13 +212,13 @@ export function SessionControls({
           <Option
             key={runTarget.id}
             value={runTarget.id}
-            disabled={!availableTargets.some((target) => target.id === runTarget.id)}
+            disabled={locked || !availableTargets.some((target) => target.id === runTarget.id)}
           >
             {runTarget.label}
           </Option>
         ))}
       </Picker>
-      {external?.available && !locked && (
+      {external?.available && (
         <AgentConnectionsDialog open={manageAgentsOpen} onOpenChange={setManageAgentsOpen} />
       )}
       {providerControls}
