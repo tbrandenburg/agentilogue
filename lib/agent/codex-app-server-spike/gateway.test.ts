@@ -23,6 +23,7 @@ let gateway: McpAppsGateway;
 // Every temp dir (CODEX_HOME holds ~125 MB of helper files) is removed in after(); leaking them filled the disk.
 const scratch: string[] = [];
 const temp = async (prefix: string) => {
+  await mkdir("/tmp/opencode", { recursive: true });
   const dir = await mkdtemp(prefix);
   scratch.push(dir);
   return dir;

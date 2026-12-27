@@ -13,6 +13,7 @@ import { stopAndWait } from "../../lib/agent/codex-app-server-spike/process-stop
 import { createCredentialHome } from "../../lib/agent/codex-app-server-spike/credential-home.ts";
 
 const FLAG = "AGENTILOGUE_SPIKE_CODEX_MCP_APPS";
+await mkdir("/tmp/opencode", { recursive: true });
 const logDir = await mkdtemp("/tmp/opencode/codex-spike-e2e-");
 console.log(`server logs: ${logDir}`);
 

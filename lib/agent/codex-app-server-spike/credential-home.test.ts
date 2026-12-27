@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, statSync, writeFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { ENV_ALLOWLIST, minimalEnv } from "./client";
 
 const scratch: string[] = [];
 const temp = async (prefix: string) => {
+  await mkdir("/tmp/opencode", { recursive: true });
   const dir = await mkdtemp(prefix);
   scratch.push(dir);
   return dir;

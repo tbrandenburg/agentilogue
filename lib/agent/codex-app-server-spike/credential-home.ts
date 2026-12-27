@@ -13,6 +13,7 @@ export type CredentialHome = {
 // `beforeRemove` must stop AND wait for every child that may still write into the directory (see
 // stopAndWait); there is no fixed sleep.
 export const createCredentialHome = (source: string, beforeRemove: () => void): CredentialHome => {
+  mkdirSync("/tmp/opencode", { recursive: true });
   const root = mkdtempSync("/tmp/opencode/codex-spike-auth-");
   chmodSync(root, 0o700);
   const home = join(root, "home");
