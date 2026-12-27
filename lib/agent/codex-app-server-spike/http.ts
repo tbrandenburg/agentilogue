@@ -15,7 +15,10 @@ const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
 const Start = z.object({ method: z.literal("spike/start") });
-const Turn = z.object({ method: z.literal("spike/turn") });
+const Turn = z.object({
+  method: z.literal("spike/turn"),
+  prompt: z.string().min(1).max(2000).optional(),
+});
 const Poll = z.object({ method: z.literal("session/poll") });
 const Interrupt = z.object({ method: z.literal("session/interrupt") });
 const Resolve = z.object({
@@ -66,7 +69,10 @@ export const createSpikeHandler =
       const api = await gateway();
       if (Start.safeParse(body).success)
         return json(await api.start(owner, FIXTURE_SERVER, FIXTURE_TOOL));
-      if (turn.success) return json(await api.beginTurn(owner, TURN_PROMPT, process.env[MODEL]));
+      if (turn.success)
+        return json(
+          await api.beginTurn(owner, turn.data.prompt ?? TURN_PROMPT, process.env[MODEL]),
+        );
       if (Poll.safeParse(body).success) return json(api.poll(token, owner));
       const resolve = Resolve.safeParse(body);
       if (resolve.success) {

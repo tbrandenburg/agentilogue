@@ -42,6 +42,6 @@ Recommended choices, recorded because the maintainer could not be asked.
 
 ## Consequences
 
-- The boundary grows the handwritten spike source from 724 to 1,188 lines (`wc -l`: client 144, approvals 52, credential-home 52, gateway 278, http 123, policy 100, process-stop 47, turn 200, demo 176, page 10, route 6), about +460 net, for authorization and teardown that Codex does not provide; assistant-ui and Codex supply everything else. This exceeds the ~300 net LOC challenge threshold.
-- Follow-up #148 wires the approval data into the stock assistant-ui approval primitives; this ADR only fixes the data shape (the spike demo uses plain buttons).
+- The boundary grows the handwritten spike source from 724 to 1,188 lines (`wc -l`: client 144, approvals 52, credential-home 52, gateway 278, http 123, policy 100, process-stop 47, turn 200, demo 176, page 10, route 6), about +460 net. With the #148 Thread integration (projection 102, hook 158, demo shrinks to 17) the total is 1,293 lines, about +570 net, for authorization and teardown that Codex does not provide; assistant-ui and Codex supply everything else. This exceeds the ~300 net LOC challenge threshold.
+- #148 renders these approvals through the stock assistant-ui tool-approval path inside the regular `Thread` (`approval: { id, prompt }`, `onRespondToToolApproval`), no custom buttons. #148 depends on this ADR being accepted: if the maintainer changes identity, approval or elicitation policy, the #148 hook and projection follow.
 - Evidence and commands: [spike report, #147 section](../spikes/issue-143-codex-mcp-apps.md#issue-147-boundary-proof).
