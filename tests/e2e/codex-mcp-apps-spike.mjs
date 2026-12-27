@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { openSync } from "node:fs";
+import { openSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -77,6 +77,8 @@ const post = (base, body) =>
 const stops = [];
 const stopAll = () => stops.forEach((stop) => stop());
 process.on("exit", stopAll);
+// Server logs are kept only when something failed.
+process.on("exit", (code) => code === 0 && rmSync(logDir, { recursive: true, force: true }));
 for (const [signal, code] of [
   ["SIGINT", 130],
   ["SIGTERM", 143],

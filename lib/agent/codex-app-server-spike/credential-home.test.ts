@@ -2,12 +2,23 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, statSync, writeFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { ENV_ALLOWLIST, minimalEnv } from "./client";
 
+const scratch: string[] = [];
+const temp = async (prefix: string) => {
+  const dir = await mkdtemp(prefix);
+  scratch.push(dir);
+  return dir;
+};
+
 describe("credential ownership", () => {
+  after(() =>
+    Promise.all(scratch.map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10 }))),
+  );
+
   it("never forwards ambient credentials to the app-server child", () => {
     process.env.OPENAI_API_KEY = "synthetic-not-a-secret";
     const env = minimalEnv("/tmp/opencode/home");
@@ -31,7 +42,7 @@ describe("credential ownership", () => {
       `copies with private modes and removes the copy on ${signal}`,
       { timeout: 20_000 },
       async () => {
-        const dir = await mkdtemp("/tmp/opencode/codex-cred-test-");
+        const dir = await temp("/tmp/opencode/codex-cred-test-");
         const source = join(dir, "auth.json");
         writeFileSync(source, "synthetic");
         const child = spawn(
@@ -62,7 +73,7 @@ describe("credential ownership", () => {
     ["a child that never exits on SIGTERM (SIGKILL after grace)", "setInterval(() => {}, 1000)", 0],
   ] as const)
     it(`removes the directory only after ${name} is gone`, { timeout: 30_000 }, async () => {
-      const dir = await mkdtemp("/tmp/opencode/codex-cred-test-");
+      const dir = await temp("/tmp/opencode/codex-cred-test-");
       const source = join(dir, "auth.json");
       writeFileSync(source, "synthetic");
       const owner = spawn(

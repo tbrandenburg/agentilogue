@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnCodexAppServer, type RpcClient } from "./client";
 import {
@@ -19,10 +19,17 @@ import { sanitizeUiMeta } from "./policy";
 const hasCodex = spawnSync("codex", ["--version"]).status === 0;
 let rpc: RpcClient;
 let gateway: McpAppsGateway;
+// Every temp dir (CODEX_HOME holds ~125 MB of helper files) is removed in after(); leaking them filled the disk.
+const scratch: string[] = [];
+const temp = async (prefix: string) => {
+  const dir = await mkdtemp(prefix);
+  scratch.push(dir);
+  return dir;
+};
 
 before(async () => {
   if (!hasCodex) return;
-  const root = await mkdtemp("/tmp/opencode/codex-spike-test-");
+  const root = await temp("/tmp/opencode/codex-spike-test-");
   await mkdir(join(root, "home"));
   await mkdir(join(root, "ws"));
   await writeFile(
@@ -32,7 +39,19 @@ before(async () => {
   rpc = await spawnCodexAppServer({ codexHome: join(root, "home") });
   gateway = createMcpAppsGateway(rpc, join(root, "ws"));
 });
-after(() => rpc?.close());
+const removeScratch = () =>
+  Promise.all(
+    scratch.map((dir) =>
+      rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),
+    ),
+  );
+after(async () => {
+  rpc?.close();
+  await removeScratch();
+  // A SIGTERMed codex may still recreate `.tmp` while it exits, so sweep again once it is gone.
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  await removeScratch();
+});
 
 const denied = (status: number) => (error: unknown) =>
   error instanceof Denied && error.status === status;
@@ -207,7 +226,7 @@ describe("native Codex App Server MCP Apps gateway", { skip: !hasCodex }, () => 
     "surfaces a disconnect after approval as an unknown outcome",
     { timeout: 30_000 },
     async () => {
-      const root = await mkdtemp("/tmp/opencode/codex-spike-disc-");
+      const root = await temp("/tmp/opencode/codex-spike-disc-");
       await mkdir(join(root, "home"));
       await writeFile(
         join(root, "home/config.toml"),
@@ -231,7 +250,7 @@ describe("native Codex App Server MCP Apps gateway", { skip: !hasCodex }, () => 
   );
 
   it("reports a short timeout as an unknown outcome and kills the child", async () => {
-    const root = await mkdtemp("/tmp/opencode/codex-spike-timeout-");
+    const root = await temp("/tmp/opencode/codex-spike-timeout-");
     await assert.rejects(
       spawnCodexAppServer({ codexHome: root, timeoutMs: 1 }),
       /timed out; outcome unknown/,
