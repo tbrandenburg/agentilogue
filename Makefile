@@ -27,7 +27,7 @@ build:
 	bun run build
 
 assistant-ui-upstream-check:
-	bash scripts/assistant-ui-upstream-diff.sh
+	bun scripts/assistant-ui-drift.ts --upstream
 
 release:
 	@case "$(BUMP)" in MAJOR|MINOR|PATCH) ;; *) printf 'Usage: make release BUMP=MAJOR|MINOR|PATCH\n' >&2; exit 2 ;; esac

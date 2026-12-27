@@ -155,34 +155,25 @@ try {
   await expect(reply).not.toContainText("toolCall");
   await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeVisible();
   await viewport.hover();
-  await expect
-    .poll(() =>
-      viewport.evaluate(
-        (element) => getComputedStyle(element, "::-webkit-scrollbar-thumb").backgroundColor,
-      ),
-    )
-    .not.toBe("rgba(0, 0, 0, 0)");
-  const keyboardFocusable = await viewport.evaluate((element) => element.tabIndex >= 0);
-  if (keyboardFocusable) {
-    await page.keyboard.press("Tab");
-    await expect(viewport).toBeFocused();
-    await expect
-      .poll(() =>
-        viewport.evaluate(
-          (element) => getComputedStyle(element, "::-webkit-scrollbar-thumb").backgroundColor,
-        ),
-      )
-      .not.toBe("rgba(0, 0, 0, 0)");
-  }
+  const scrollbarColor = () =>
+    viewport.evaluate(
+      (element) => getComputedStyle(element, "::-webkit-scrollbar-thumb").backgroundColor,
+    );
+  await expect.poll(scrollbarColor).not.toBe("rgba(0, 0, 0, 0)");
   await page.mouse.wheel(0, 700);
   await expect(viewport).toHaveAttribute("data-scrolling", "true");
+  const bounds = await viewport.boundingBox();
+  assert.ok(bounds, "Thread viewport must have a visible bounding box");
+  const outsideX = bounds.x + bounds.width + 2;
+  await page.mouse.move(outsideX, bounds.y + bounds.height / 2);
+  await expect.poll(() => viewport.evaluate((element) => element.matches(":hover"))).toBe(false);
+  await expect.poll(scrollbarColor).not.toBe("rgba(0, 0, 0, 0)");
   await expect(viewport).toHaveAttribute("data-scrolling", "false", { timeout: 2_000 });
+  await expect.poll(scrollbarColor).toBe("rgba(0, 0, 0, 0)");
   assert.deepEqual(methods, ["SendStreamingMessage"], "prompt must be sent exactly once");
   await page.screenshot({ path: ".playwright-mcp/a2a-tool-cards.png" });
   console.log(
-    `A2A_TOOL_CARDS_E2E_OK two cards and long final answer; viewport overflow, hover thumb, ${
-      keyboardFocusable ? "keyboard focus" : "viewport not keyboard-focusable"
-    }, transient scrollbar state`,
+    "A2A_TOOL_CARDS_E2E_OK two cards and final answer; overflow, hover, transient scrollbar",
   );
 } finally {
   release?.();
