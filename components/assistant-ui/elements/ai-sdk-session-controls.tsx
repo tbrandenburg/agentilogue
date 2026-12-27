@@ -12,7 +12,7 @@ import {
   ModelSelectorTrigger,
   ModelSelectorValue,
   type ModelOption,
-} from "@/components/assistant-ui/elements/model-selector";
+} from "@/components/assistant-ui/upstream/elements/model-selector";
 import { CommandItem } from "@/components/ui/command";
 import { useAuiState } from "@assistant-ui/react";
 import type { SessionControlsConfig } from "@/components/assistant-ui/elements/session-controls";

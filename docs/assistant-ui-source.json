@@ -2,107 +2,117 @@
   "formatter": "oxfmt@0.68.0",
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
-    "commit": "de4584cd326dca5c022242d576d6ef37cf5aafa9"
+    "commit": "de4584cd326dca5c022242d576d6ef37cf5aafa9",
+    "tag": "@assistant-ui/react@0.16.0"
   },
   "files": [
     {
-      "path": "components/assistant-ui/elements/attachment-state.ts",
+      "path": "components/assistant-ui/upstream/elements/attachment-state.ts",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment-state.ts",
-      "upstreamBlob": "ff587708a0ec8b7fdef2b39eb450db9998e1f04e",
-      "formattedSha256": "2d7c99e1d92fab198e952a942f71922d05e5cc86fdf0fc86b0954f723bc6fadb",
-      "approvedPatches": []
+      "upstreamBlob": "ff587708a0ec8b7fdef2b39eb450db9998e1f04e"
     },
     {
-      "path": "components/assistant-ui/elements/attachment.aui.tsx",
+      "path": "components/assistant-ui/upstream/elements/attachment.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment.aui.tsx",
-      "upstreamBlob": "985d30f3427a39f6a3a1c6e3bd98cc9fc42dacbd",
-      "formattedSha256": "8da79370ef820993f0b30d4ee21b1df3f9c51d6509e1871460b39086fa3ba71a",
-      "approvedPatches": []
+      "upstreamBlob": "985d30f3427a39f6a3a1c6e3bd98cc9fc42dacbd"
     },
     {
-      "path": "components/assistant-ui/elements/attachment.shared.tsx",
+      "path": "components/assistant-ui/upstream/elements/attachment.shared.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment.shared.tsx",
-      "upstreamBlob": "a98c8f649fff78709a8603438f9c2e7005849b2d",
-      "formattedSha256": "dd276b27f808ab85f19fb59805478b5d980d5689f0850add9ed408e5e375e17e",
-      "approvedPatches": []
+      "upstreamBlob": "a98c8f649fff78709a8603438f9c2e7005849b2d"
     },
     {
-      "path": "components/assistant-ui/elements/collapsible-root.tsx",
+      "path": "components/assistant-ui/upstream/elements/collapsible-root.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/collapsible-root.tsx",
-      "upstreamBlob": "0ffe7b2b7c701c4aff722186d397b42915bb2173",
-      "formattedSha256": "6d3e6d9a776ac9db13448606627c2ef51e5605cacb2f805379ada9b58abe4565",
-      "approvedPatches": []
+      "upstreamBlob": "0ffe7b2b7c701c4aff722186d397b42915bb2173"
     },
     {
-      "path": "components/assistant-ui/elements/file.tsx",
+      "path": "components/assistant-ui/upstream/elements/file.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/file.tsx",
-      "upstreamBlob": "6c8e7a91fbd2c5f7722f507557adc4661f94c437",
-      "formattedSha256": "883ff325d8de25f975e9db9951793232226f4583bd6398bfc949b7dcdc551135",
-      "approvedPatches": []
+      "upstreamBlob": "6c8e7a91fbd2c5f7722f507557adc4661f94c437"
     },
     {
-      "path": "components/assistant-ui/elements/follow-up-suggestions.aui.tsx",
+      "path": "components/assistant-ui/upstream/elements/follow-up-suggestions.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/follow-up-suggestions.aui.tsx",
-      "upstreamBlob": "14d82c48bc550c6bf20494cba36f62cb92c57e3e",
-      "formattedSha256": "9f5e6b837408a15cc9d6147c060f3059609e069bc2269020daf080dc2aaca6ea",
-      "approvedPatches": []
+      "upstreamBlob": "14d82c48bc550c6bf20494cba36f62cb92c57e3e"
     },
     {
-      "path": "components/assistant-ui/elements/image.tsx",
+      "path": "components/assistant-ui/upstream/elements/image.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/image.tsx",
-      "upstreamBlob": "84695a33aa7c34cd755a0439c80aab2658289ea6",
-      "formattedSha256": "9c367147617197067c07a18c75b39ccfb5dbf2ba324740061d524ed91ab161f4",
-      "approvedPatches": []
+      "upstreamBlob": "84695a33aa7c34cd755a0439c80aab2658289ea6"
     },
     {
-      "path": "components/assistant-ui/elements/markdown-text.tsx",
+      "path": "components/assistant-ui/upstream/elements/markdown-text.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/markdown-text.tsx",
-      "upstreamBlob": "d14cbed918ef1cfdf19404b704872c7309586006",
-      "formattedSha256": "fe3af836f4dd9d09363c32cdbdfde5b9c9f9338efe7c76ad921cbb53a1c985b0",
-      "approvedPatches": []
+      "upstreamBlob": "d14cbed918ef1cfdf19404b704872c7309586006"
     },
     {
-      "path": "components/assistant-ui/elements/media-player.tsx",
+      "path": "components/assistant-ui/upstream/elements/media-player.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/media-player.tsx",
-      "upstreamBlob": "9d414504726815b3f07c5c0b27d10f011376948f",
-      "formattedSha256": "3692b51a8c308fe7ed6a046b9d3b7b2ec4734c6a52b23a94a2f5cd42238f3212",
-      "approvedPatches": []
+      "upstreamBlob": "9d414504726815b3f07c5c0b27d10f011376948f"
     },
     {
-      "path": "components/assistant-ui/elements/model-selector.shared.tsx",
+      "path": "components/assistant-ui/upstream/elements/model-selector.shared.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/model-selector.shared.tsx",
-      "upstreamBlob": "97dd7031727212b44e12f50d9334792ffec2355e",
-      "formattedSha256": "0ff78217dcec6b2cd1b39f84cff13e487bc5edd9c399d9e1fca269ab5ab005cb",
-      "approvedPatches": []
+      "upstreamBlob": "97dd7031727212b44e12f50d9334792ffec2355e"
     },
     {
-      "path": "components/assistant-ui/elements/model-selector.tsx",
+      "path": "components/assistant-ui/upstream/elements/model-selector.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/model-selector.tsx",
-      "upstreamBlob": "24a9286f503be6b2806883c8d80342dabe252d86",
-      "formattedSha256": "0874dcd7dd2a00707e7a1eac0fa27c151123820d611b700e5f06c74a51c5f60f",
-      "approvedPatches": []
+      "upstreamBlob": "24a9286f503be6b2806883c8d80342dabe252d86"
     },
     {
-      "path": "components/assistant-ui/elements/reasoning.aui.tsx",
+      "path": "components/assistant-ui/upstream/elements/reasoning.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/reasoning.aui.tsx",
-      "upstreamBlob": "afed99f897530559b7861c754b219a5db265b935",
-      "formattedSha256": "3ea2679a7466d0abacedf51ed55a63e092155caca925f21f007be9ba5da77e6b",
-      "approvedPatches": []
+      "upstreamBlob": "afed99f897530559b7861c754b219a5db265b935"
     },
     {
-      "path": "components/assistant-ui/elements/reasoning.tsx",
+      "path": "components/assistant-ui/upstream/elements/reasoning.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/reasoning.tsx",
-      "upstreamBlob": "de7c9d1a4e4f63ac750665e1b85f06ac959d2418",
-      "formattedSha256": "04a646af9ceea956fc83ac73c75d79714233c2fd7df22940a167e270bb7ff38a",
-      "approvedPatches": []
+      "upstreamBlob": "de7c9d1a4e4f63ac750665e1b85f06ac959d2418"
     },
     {
-      "path": "components/assistant-ui/elements/surfaces.tsx",
+      "path": "components/assistant-ui/upstream/elements/surfaces.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/surfaces.tsx",
-      "upstreamBlob": "9502a35dabec622a0fabcad7bc1da34c36fa6728",
-      "formattedSha256": "c6fe8cc2f76d2004cedbf158e1d89774b900300093d6bee77aaa1ebb857b4f8e",
-      "approvedPatches": []
+      "upstreamBlob": "9502a35dabec622a0fabcad7bc1da34c36fa6728"
     },
+    {
+      "path": "components/assistant-ui/upstream/elements/tool-fallback.aui.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-fallback.aui.tsx",
+      "upstreamBlob": "ba2fcec9603e7e06da0e08b78327dbbff7ca7e80"
+    },
+    {
+      "path": "components/assistant-ui/upstream/elements/tool-group.aui.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-group.aui.tsx",
+      "upstreamBlob": "7fdfbcfe71dee7c9fe47f5cde27a7ab2c1d5ac32"
+    },
+    {
+      "path": "components/assistant-ui/upstream/elements/tooltip-icon-button.tsx",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tooltip-icon-button.tsx",
+      "upstreamBlob": "81eeeb868d43b81413c7693c0ed86966dc97eded"
+    },
+    {
+      "path": "components/assistant-ui/upstream/utils/href.ts",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/href.ts",
+      "upstreamBlob": "da0010d39265b95c0066c1a64b2cf220f97cf3e0"
+    },
+    {
+      "path": "components/assistant-ui/upstream/utils/model-selection.ts",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/model-selection.ts",
+      "upstreamBlob": "3c4223c4a4fc3eba0bfee2637ffe253792e73bd7"
+    },
+    {
+      "path": "components/assistant-ui/upstream/utils/useIsomorphicLayoutEffect.ts",
+      "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/useIsomorphicLayoutEffect.ts",
+      "upstreamBlob": "1ede6222ff671289cca3605a302eb39c6e732b76"
+    },
+    {
+      "path": "components/assistant-ui/upstream/LICENSE",
+      "upstreamPath": "LICENSE",
+      "upstreamBlob": "ce2aca011368ed3c3af6ffd8e1d333b5bef08589"
+    }
+  ],
+  "patchedFiles": [
     {
       "path": "components/assistant-ui/elements/thread.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
@@ -116,57 +126,15 @@
         },
         {
           "name": "Quiet overflow scrollbar",
-          "reason": "Only show the conversation scrollbar when content overflows, and reveal a subdued native scrollbar on hover or shortly after scrolling.",
+          "reason": "Retain the upstream viewport's overflow-y-auto behavior and the app-owned hover/focus scrollbar styling, plus Thread-local 700 ms post-scroll visibility. The pinned upstream viewport uses overflow-y-scroll and has no scroll-visibility state; CSS alone cannot reproduce that transient state.",
           "introducedBy": "user-requested scrollbar UX"
         },
         {
           "name": "Remove app-rendered welcome suggestions",
-          "reason": "Issue #126 removes the Thread suggestions UI because configured welcome prompts are not an automatic surface of the pinned runtime; keep the upstream suggestion primitives unchanged.",
+          "reason": "The pinned upstream Thread renders ThreadPrimitive.Suggestions on empty threads when the composer is empty. Suppress that welcome-only surface because this app has no configured welcome prompts, while keeping the separate non-empty-thread follow-up suggestion component and its send gates.",
           "introducedBy": "issue #126"
         }
       ]
-    },
-    {
-      "path": "components/assistant-ui/elements/tool-fallback.aui.tsx",
-      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-fallback.aui.tsx",
-      "upstreamBlob": "ba2fcec9603e7e06da0e08b78327dbbff7ca7e80",
-      "formattedSha256": "c3101f7c84942a42500662bcda5051cbe8448a80d7b1fe8fb6c05bfacc2b5cf3",
-      "approvedPatches": []
-    },
-    {
-      "path": "components/assistant-ui/elements/tool-group.aui.tsx",
-      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tool-group.aui.tsx",
-      "upstreamBlob": "7fdfbcfe71dee7c9fe47f5cde27a7ab2c1d5ac32",
-      "formattedSha256": "8ec14e4a53322540033333e66faa6c3745e7c559396844cba956e8e09cfab824",
-      "approvedPatches": []
-    },
-    {
-      "path": "components/assistant-ui/elements/tooltip-icon-button.tsx",
-      "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/tooltip-icon-button.tsx",
-      "upstreamBlob": "81eeeb868d43b81413c7693c0ed86966dc97eded",
-      "formattedSha256": "b5482d73d4bea08890077affdce9263cc2b4eff4c455a5c24e0bc342b0f46319",
-      "approvedPatches": []
-    },
-    {
-      "path": "components/assistant-ui/utils/href.ts",
-      "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/href.ts",
-      "upstreamBlob": "da0010d39265b95c0066c1a64b2cf220f97cf3e0",
-      "formattedSha256": "c550f776d23be54bd5b4989a829ee6eacb31560ad18d2db59480520c80217ca8",
-      "approvedPatches": []
-    },
-    {
-      "path": "components/assistant-ui/utils/model-selection.ts",
-      "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/model-selection.ts",
-      "upstreamBlob": "3c4223c4a4fc3eba0bfee2637ffe253792e73bd7",
-      "formattedSha256": "5c9aabb896bf466969633d2d17374744f8fce6a559e1ef68abddb598cbdfeb58",
-      "approvedPatches": []
-    },
-    {
-      "path": "components/assistant-ui/utils/useIsomorphicLayoutEffect.ts",
-      "upstreamPath": "packages/ui/src/components/react/assistant-ui/utils/useIsomorphicLayoutEffect.ts",
-      "upstreamBlob": "1ede6222ff671289cca3605a302eb39c6e732b76",
-      "formattedSha256": "dcc46a37b57bba4b7ab85c4c0117ae29da2ff1635df9007871a2eeb30326182e",
-      "approvedPatches": []
     }
   ]
 }

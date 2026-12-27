@@ -4,13 +4,20 @@ import { type ComponentPropsWithoutRef } from "react";
 import type { VariantProps } from "class-variance-authority";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import * as Shared from "./model-selector.shared";
 import * as CommandParts from "@/components/ui/command";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { Radio } from "@base-ui/react/radio";
 
-import { useLazyFlipSide, useModelSelectorEfforts } from "../utils/model-selection";
+import {
+  useLazyFlipSide,
+  useModelSelectorEfforts,
+} from "../utils/model-selection";
 
 export {
   DEFAULT_EFFORT_OPTIONS,
@@ -18,9 +25,15 @@ export {
   useModelSelectorContext,
   useModelSelectorEfforts,
 } from "../utils/model-selection";
-export type { ModelOption, ModelSelectorEffortOption } from "../utils/model-selection";
+export type {
+  ModelOption,
+  ModelSelectorEffortOption,
+} from "../utils/model-selection";
 
-export { ModelSelectorValue, modelSelectorTriggerVariants } from "./model-selector.shared";
+export {
+  ModelSelectorValue,
+  modelSelectorTriggerVariants,
+} from "./model-selector.shared";
 export type {
   ModelSelectorRootProps,
   ModelSelectorValueProps,
@@ -65,7 +78,9 @@ function ModelSelectorItem(props: Shared.ModelSelectorItemProps) {
   return <Shared.ModelSelectorItem {...props} commands={CommandParts} />;
 }
 
-export type ModelSelectorTriggerProps = ComponentPropsWithoutRef<typeof PopoverTrigger> &
+export type ModelSelectorTriggerProps = ComponentPropsWithoutRef<
+  typeof PopoverTrigger
+> &
   VariantProps<typeof Shared.modelSelectorTriggerVariants>;
 
 function ModelSelectorTrigger({
@@ -76,7 +91,11 @@ function ModelSelectorTrigger({
   onKeyDown,
   ...props
 }: ModelSelectorTriggerProps) {
-  const triggerProps = Shared.useModelSelectorTriggerProps({ variant, size }, className, onKeyDown);
+  const triggerProps = Shared.useModelSelectorTriggerProps(
+    { variant, size },
+    className,
+    onKeyDown,
+  );
   return (
     <PopoverTrigger {...triggerProps} {...props}>
       {children ?? <Shared.ModelSelectorValue />}
@@ -178,7 +197,9 @@ function ModelSelectorEffort({
           e.preventDefault();
           e.stopPropagation();
           const radios = Array.from(
-            e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]:not([data-disabled])'),
+            e.currentTarget.querySelectorAll<HTMLElement>(
+              '[role="radio"]:not([data-disabled])',
+            ),
           );
           (e.key === "Home" ? radios[0] : radios[radios.length - 1])?.focus();
         }
@@ -208,7 +229,10 @@ function ModelSelectorEffort({
   );
 }
 
-export type ModelSelectorProps = Omit<Shared.ModelSelectorRootProps, "children"> &
+export type ModelSelectorProps = Omit<
+  Shared.ModelSelectorRootProps,
+  "children"
+> &
   VariantProps<typeof Shared.modelSelectorTriggerVariants> & {
     /** Render a search input above the model list. */
     searchable?: boolean;

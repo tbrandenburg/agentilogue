@@ -27,10 +27,12 @@ export function useAttachmentState() {
   // An attachment on a submission is still being prepared, whether or not the
   // adapter reports progress while it uploads.
   const uploadState = useAuiState((s) =>
-    s.attachment.status.type === "incomplete" && s.attachment.status.reason === "error"
+    s.attachment.status.type === "incomplete" &&
+    s.attachment.status.reason === "error"
       ? "error"
       : s.attachment.status.type === "running" ||
-          (s.optional.message?.submission !== undefined && s.attachment.status.type !== "complete")
+          (s.optional.message?.submission !== undefined &&
+            s.attachment.status.type !== "complete")
         ? "uploading"
         : undefined,
   );
@@ -38,7 +40,8 @@ export function useAttachmentState() {
   const isError = uploadState === "error";
 
   const errorMessage = useAuiState((s) =>
-    s.attachment.status.type === "incomplete" && s.attachment.status.reason === "error"
+    s.attachment.status.type === "incomplete" &&
+    s.attachment.status.reason === "error"
       ? (s.attachment.status.message ?? "Upload failed")
       : undefined,
   );

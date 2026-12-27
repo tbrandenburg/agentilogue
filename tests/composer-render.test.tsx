@@ -47,15 +47,20 @@ function renderThread(
     isSendDisabled?: boolean;
     isDisabled?: boolean;
     canResume?: boolean;
+    withMessage?: boolean;
+    suggestions?: readonly { prompt: string; title?: string }[];
   } = {},
 ) {
   function Harness() {
     const runtime = useExternalStoreRuntime<ThreadMessageLike>({
-      messages: [],
+      messages: options.withMessage
+        ? [{ id: "existing", role: "user", content: [{ type: "text", text: "Existing" }] }]
+        : [],
       convertMessage: (message) => message,
       isRunning: options.isRunning ?? false,
       isSendDisabled: options.isSendDisabled ?? false,
       isDisabled: options.isDisabled ?? false,
+      suggestions: options.suggestions,
       ...(options.canResume !== undefined && {
         canResume: options.canResume,
         onResume: async () => {},
@@ -88,6 +93,36 @@ describe("released composer slot structure", () => {
     const html = renderThread();
     assert.equal((await elements(html, ".aui-thread-welcome-suggestions")).length, 0);
     assert.equal((await elements(html, ".aui-thread-welcome-suggestion")).length, 0);
+    assert.equal((await elements(html, ".aui-thread-followup-suggestion")).length, 0);
+  });
+
+  it("keeps runtime follow-up suggestions after a message without rendering welcome suggestions", async () => {
+    const html = renderThread({
+      withMessage: true,
+      suggestions: [{ prompt: "Continue the example", title: "Continue" }],
+    });
+    const suggestions = await elements(html, ".aui-thread-followup-suggestion");
+    assert.equal(suggestions.length, 1);
+    assert.equal(suggestions[0]?.disabled, false);
+    assert.match(html, /Continue/);
+    assert.equal((await elements(html, ".aui-thread-welcome-suggestion")).length, 0);
+
+    const sendDisabled = renderThread({
+      withMessage: true,
+      isSendDisabled: true,
+      suggestions: [{ prompt: "Continue the example", title: "Continue" }],
+    });
+    assert.equal(
+      (await elements(sendDisabled, ".aui-thread-followup-suggestion"))[0]?.disabled,
+      true,
+    );
+
+    const running = renderThread({
+      withMessage: true,
+      isRunning: true,
+      suggestions: [{ prompt: "Continue the example", title: "Continue" }],
+    });
+    assert.equal((await elements(running, ".aui-thread-followup-suggestion")).length, 0);
   });
 
   it("keeps stock no-slot markup without an accessory wrapper", async () => {

@@ -134,8 +134,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
@@ -145,8 +143,6 @@ jobs:
       - run: node scripts/check-runtimes.cjs
       - run: bun install --frozen-lockfile
       - run: bun run assistant-ui:drift-check
-        env:
-          ASSISTANT_UI_DRIFT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
   assistant-ui-upstream-diff:
     name: assistant-ui upstream diff
@@ -163,4 +159,5 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: node scripts/check-runtimes.cjs
+      - run: bun install --frozen-lockfile
       - run: make assistant-ui-upstream-check

@@ -1,6 +1,11 @@
 "use client";
 
-import type { ComponentPropsWithoutRef, FC, KeyboardEvent, ReactNode } from "react";
+import type {
+  ComponentPropsWithoutRef,
+  FC,
+  KeyboardEvent,
+  ReactNode,
+} from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { CheckIcon } from "lucide-react";
 import type * as CommandParts from "@/components/ui/command";
@@ -22,7 +27,8 @@ export const modelSelectorTriggerVariants = cva(
   {
     variants: {
       variant: {
-        outline: "border-input hover:bg-accent hover:text-accent-foreground border bg-transparent",
+        outline:
+          "border-input hover:bg-accent hover:text-accent-foreground border bg-transparent",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         muted: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
       },
@@ -39,14 +45,18 @@ export const modelSelectorTriggerVariants = cva(
   },
 );
 
-export function useModelSelectorTriggerProps<E extends KeyboardEvent<HTMLButtonElement>>(
+export function useModelSelectorTriggerProps<
+  E extends KeyboardEvent<HTMLButtonElement>,
+>(
   { variant, size }: VariantProps<typeof modelSelectorTriggerVariants>,
   className: Parameters<typeof cn>[number],
   onKeyDown: ((event: E) => void) | undefined,
 ) {
   const { setOpen, selectedModel, efforts, effort } = useModelSelectorContext();
   const effortName =
-    effort !== undefined ? efforts?.find((item) => item.id === effort)?.name : undefined;
+    effort !== undefined
+      ? efforts?.find((item) => item.id === effort)?.name
+      : undefined;
 
   return {
     "data-slot": "model-selector-trigger",
@@ -78,7 +88,13 @@ export type ModelSelectorValueProps = {
   className?: string;
 };
 
-function ModelIcon({ children, className }: { children: ReactNode; className?: string }) {
+function ModelIcon({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <span
       className={cn(
@@ -100,14 +116,19 @@ export function ModelSelectorValue({
 
   if (!selectedModel) {
     return (
-      <span data-slot="model-selector-value" className={cn("text-muted-foreground", className)}>
+      <span
+        data-slot="model-selector-value"
+        className={cn("text-muted-foreground", className)}
+      >
         {placeholder}
       </span>
     );
   }
 
   const effortName =
-    showEffort && effort !== undefined ? efforts?.find((e) => e.id === effort)?.name : undefined;
+    showEffort && effort !== undefined
+      ? efforts?.find((e) => e.id === effort)?.name
+      : undefined;
 
   return (
     <span
@@ -117,7 +138,9 @@ export function ModelSelectorValue({
       {selectedModel.icon && <ModelIcon>{selectedModel.icon}</ModelIcon>}
       <span className="truncate font-medium">{selectedModel.name}</span>
       {effortName && (
-        <span className="text-muted-foreground min-w-7.5 truncate text-center">{effortName}</span>
+        <span className="text-muted-foreground min-w-7.5 truncate text-center">
+          {effortName}
+        </span>
       )}
     </span>
   );
@@ -127,7 +150,12 @@ export type ModelSelectorEffortProps = ComponentPropsWithoutRef<"div"> & {
   label?: ReactNode;
 };
 
-export function EffortRow({ className, label, children, ...props }: ModelSelectorEffortProps) {
+export function EffortRow({
+  className,
+  label,
+  children,
+  ...props
+}: ModelSelectorEffortProps) {
   return (
     <div
       data-slot="model-selector-effort"
@@ -143,13 +171,21 @@ export function EffortRow({ className, label, children, ...props }: ModelSelecto
   );
 }
 
-export type ModelSelectorSearchProps = ComponentPropsWithoutRef<typeof CommandParts.CommandInput>;
+export type ModelSelectorSearchProps = ComponentPropsWithoutRef<
+  typeof CommandParts.CommandInput
+>;
 
-export type ModelSelectorListProps = ComponentPropsWithoutRef<typeof CommandParts.CommandList>;
+export type ModelSelectorListProps = ComponentPropsWithoutRef<
+  typeof CommandParts.CommandList
+>;
 
-export type ModelSelectorEmptyProps = ComponentPropsWithoutRef<typeof CommandParts.CommandEmpty>;
+export type ModelSelectorEmptyProps = ComponentPropsWithoutRef<
+  typeof CommandParts.CommandEmpty
+>;
 
-export type ModelSelectorGroupProps = ComponentPropsWithoutRef<typeof CommandParts.CommandGroup>;
+export type ModelSelectorGroupProps = ComponentPropsWithoutRef<
+  typeof CommandParts.CommandGroup
+>;
 
 export type ModelSelectorSeparatorProps = ComponentPropsWithoutRef<
   typeof CommandParts.CommandSeparator
@@ -202,7 +238,9 @@ export function ModelSelectorRoot({
  * keyboard-operable without a visible search box. ModelSelectorContent renders
  * one automatically when unfiltered.
  */
-export function ModelSelectorFocusAnchor({ commands: { CommandInput } }: CommandProps) {
+export function ModelSelectorFocusAnchor({
+  commands: { CommandInput },
+}: CommandProps) {
   return (
     <div className="sr-only">
       <CommandInput readOnly aria-label="Model" />
@@ -222,7 +260,8 @@ export function ModelSelectorCommand({
 } & CommandProps) {
   const { value } = useModelSelectorContext();
   const { Command } = commands;
-  const unfiltered = searchable === false || (!searchable && children === undefined);
+  const unfiltered =
+    searchable === false || (!searchable && children === undefined);
 
   return (
     <Command
@@ -247,7 +286,13 @@ export function ModelSelectorSearch({
   placeholder = "Search models...",
   ...props
 }: ModelSelectorSearchProps & CommandProps) {
-  return <CommandInput data-slot="model-selector-search" placeholder={placeholder} {...props} />;
+  return (
+    <CommandInput
+      data-slot="model-selector-search"
+      placeholder={placeholder}
+      {...props}
+    />
+  );
 }
 
 export function ModelSelectorList({
@@ -273,7 +318,11 @@ export function ModelSelectorList({
           <ModelSelectorEmpty commands={commands} />
           <CommandGroup>
             {models.map((model) => (
-              <ModelSelectorItem commands={commands} key={model.id} model={model} />
+              <ModelSelectorItem
+                commands={commands}
+                key={model.id}
+                model={model}
+              />
             ))}
           </CommandGroup>
         </>
@@ -338,11 +387,15 @@ export function ModelSelectorItem({
     >
       {children ?? (
         <>
-          {model.icon && <ModelIcon className="mt-[3px]">{model.icon}</ModelIcon>}
+          {model.icon && (
+            <ModelIcon className="mt-[3px]">{model.icon}</ModelIcon>
+          )}
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium">{model.name}</span>
             {model.description && (
-              <span className="text-muted-foreground truncate text-xs">{model.description}</span>
+              <span className="text-muted-foreground truncate text-xs">
+                {model.description}
+              </span>
             )}
           </span>
         </>

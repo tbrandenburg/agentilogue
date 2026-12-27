@@ -1,189 +1,195 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
-import { checkFile, formattedDigest, sourceDiff } from "./assistant-ui-drift";
+import { describe, it } from "node:test";
+import { checkLocal, checkTree, formattedDigest, gitBlob } from "./assistant-ui-drift";
 
-const manifest = {
-  formatter: "oxfmt@0.68.0",
-  upstream: {
-    repository: "assistant-ui/assistant-ui",
-    commit: "dc840613f1edbe9cebcc01d0112add781aca0449",
-  },
-  files: [
-    {
-      path: "thread.tsx",
-      upstreamPath: "thread.tsx",
-      upstreamBlob: "fbffa25727755ff79817c1a94cda1b0ad325b412",
-      formattedSha256: "",
-      approvedPatches: [
-        { name: "ComposerActionLeft", reason: "accessory", introducedBy: "PR #17" },
-      ],
+const makeFixture = async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "assistant-ui-drift-"));
+  const sourcePath = "components/assistant-ui/upstream/elements/source.ts";
+  const licensePath = "components/assistant-ui/upstream/LICENSE";
+  const threadPath = "components/assistant-ui/elements/thread.aui.tsx";
+  const source = Buffer.from('export const source = "pinned";\n');
+  const license = Buffer.from("upstream license\n");
+  const thread = 'export const Thread = "approved";\n';
+  await mkdir(join(cwd, "components/assistant-ui/upstream/elements"), { recursive: true });
+  await mkdir(join(cwd, "components/assistant-ui/elements"), { recursive: true });
+  await writeFile(join(cwd, sourcePath), source);
+  await writeFile(join(cwd, licensePath), license);
+  await writeFile(join(cwd, threadPath), thread);
+  await writeFile(
+    join(cwd, "package.json"),
+    JSON.stringify({ dependencies: { "@assistant-ui/react": "0.16.0" } }),
+  );
+  const manifest: Parameters<typeof checkLocal>[1] = {
+    formatter: "oxfmt@0.68.0",
+    upstream: {
+      repository: "assistant-ui/assistant-ui",
+      commit: "a".repeat(40),
+      tag: "@assistant-ui/react@0.16.0",
     },
-  ],
+    files: [
+      {
+        path: sourcePath,
+        upstreamPath: "packages/ui/source.ts",
+        upstreamBlob: gitBlob(source),
+      },
+      {
+        path: licensePath,
+        upstreamPath: "LICENSE",
+        upstreamBlob: gitBlob(license),
+      },
+    ],
+    patchedFiles: [
+      {
+        path: threadPath,
+        upstreamPath: "packages/ui/thread.aui.tsx",
+        upstreamBlob: "b".repeat(40),
+        formattedSha256: await formattedDigest(thread, threadPath),
+        approvedPatches: [{ name: "test patch", reason: "fixture", introducedBy: "test" }],
+      },
+    ],
+  };
+  return { cwd, manifest, sourcePath };
 };
 
 describe("assistant-ui copied-source drift check", () => {
-  it("reports a formatter parse failure without poisoning the next formatting operation", async () => {
-    await assert.rejects(
-      formattedDigest("const = ;", "invalid.tsx"),
-      /oxfmt failed for invalid\.tsx:/,
-    );
-    assert.equal(
-      await formattedDigest('const answer="ready";', "thread.tsx"),
-      createHash("sha256").update('const answer = "ready";\n').digest("hex"),
-    );
+  it("uses Git's byte-exact blob identity", () => {
+    assert.equal(gitBlob(Buffer.from("hello\n")), "ce013625030ba8dba906f756967f9e9ca394464a");
+    assert.notEqual(gitBlob(Buffer.from("hello")), gitBlob(Buffer.from("hello\n")));
   });
 
-  it("accepts the pinned baseline", async () => {
-    const source = 'const answer = "ready";\n';
-    const baseline = {
-      ...manifest,
-      files: [
-        { ...manifest.files[0]!, formattedSha256: await formattedDigest(source, "thread.tsx") },
-      ],
-    };
-    assert.equal((await checkFile(baseline, "thread.tsx", source)).ok, true);
-  });
-
-  it("accepts formatter-only changes", async () => {
-    const source = 'const answer = "ready";\n';
-    const baseline = {
-      ...manifest,
-      files: [
-        { ...manifest.files[0]!, formattedSha256: await formattedDigest(source, "thread.tsx") },
-      ],
-    };
-    assert.equal((await checkFile(baseline, "thread.tsx", 'const answer="ready";')).ok, true);
-  });
-
-  it("rejects functional changes with an actionable message", async () => {
-    const baselineSource = 'const answer = "ready";\n';
-    const baseline = {
-      ...manifest,
-      files: [
-        {
-          ...manifest.files[0]!,
-          formattedSha256: await formattedDigest(baselineSource, "thread.tsx"),
-        },
-      ],
-    };
-    const result = await checkFile(baseline, "thread.tsx", 'const answer = "broken";\n');
-    assert.equal(result.ok, false);
-    assert.match(result.message, /Unexpected functional drift: thread\.tsx/);
-    assert.match(result.message, /ComposerActionLeft \(PR #17\)/);
-    assert.match(result.message, /formattedSha256/);
-    assert.match(result.message, /upstream Git blob/);
-  });
-
-  it("accepts an explicitly approved baseline update", async () => {
-    const approvedSource = 'const answer = "approved";\n';
-    const updated = {
-      ...manifest,
-      files: [
-        {
-          ...manifest.files[0]!,
-          formattedSha256: await formattedDigest(approvedSource, "thread.tsx"),
-          approvedPatches: [{ name: "approved-change", reason: "reviewed", introducedBy: "test" }],
-        },
-      ],
-    };
-    assert.equal((await checkFile(updated, "thread.tsx", approvedSource)).ok, true);
-  });
-
-  it("shows a committed source diff against the pull request base", () => {
-    // Keep cleanup on this stack: Bun 1.3.9 can retain node:test context after an async timeout.
-    const repository = mkdtempSync(join(tmpdir(), "assistant-ui-drift-git-"));
-    const runGit = (...args: string[]) =>
-      execFileSync("git", args, {
-        cwd: repository,
-        timeout: 1000,
-        env: {
-          NODE_ENV: "test",
-          PATH: process.env.PATH,
-          HOME: repository,
-          GIT_CONFIG_NOSYSTEM: "1",
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_TEMPLATE_DIR: "",
-          GIT_AUTHOR_NAME: "assistant-ui drift test",
-          GIT_AUTHOR_EMAIL: "drift-test@example.invalid",
-          GIT_COMMITTER_NAME: "assistant-ui drift test",
-          GIT_COMMITTER_EMAIL: "drift-test@example.invalid",
-        },
-      });
-
+  it("accepts a complete immutable inventory and its separately reviewed Thread patch", async () => {
+    const fixture = await makeFixture();
     try {
-      runGit("init", "--quiet");
-      writeFileSync(join(repository, "thread.tsx"), 'const value = "ready";\n');
-      runGit("add", "thread.tsx");
-      runGit("commit", "--quiet", "-m", "baseline");
-      const base = runGit("rev-parse", "HEAD").toString().trim();
-
-      writeFileSync(join(repository, "thread.tsx"), 'const value = "changed";\n');
-      runGit("add", "thread.tsx");
-      runGit("commit", "--quiet", "-m", "functional change");
-
-      const diff = sourceDiff(repository, "thread.tsx", base);
-      assert.match(diff, /-const value = "ready"/);
-      assert.match(diff, /\+const value = "changed"/);
+      await checkLocal(fixture.cwd, fixture.manifest);
+      assert.equal(fixture.manifest.files.length, 2);
+      assert.equal(fixture.manifest.patchedFiles.length, 1);
     } finally {
-      rmSync(repository, { recursive: true, force: true });
+      await rm(fixture.cwd, { recursive: true, force: true });
     }
   });
 
-  it("tracks verified registry copies without classifying app-owned controls as upstream", async () => {
-    const manifestText = await readFile(
-      new URL("../docs/assistant-ui-source.json", import.meta.url),
-      "utf8",
+  it("rejects unknown immutable files", async () => {
+    const fixture = await makeFixture();
+    try {
+      await writeFile(join(fixture.cwd, "components/assistant-ui/upstream/extra.ts"), "extra");
+      await assert.rejects(checkLocal(fixture.cwd, fixture.manifest), /Untracked copied source/);
+    } finally {
+      await rm(fixture.cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects missing and changed immutable files", async () => {
+    const fixture = await makeFixture();
+    try {
+      await rm(join(fixture.cwd, fixture.sourcePath));
+      await assert.rejects(checkLocal(fixture.cwd, fixture.manifest), /Missing copied source/);
+      await writeFile(join(fixture.cwd, fixture.sourcePath), "changed\n");
+      await assert.rejects(checkLocal(fixture.cwd, fixture.manifest), /Copied-source bytes differ/);
+    } finally {
+      await rm(fixture.cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a package version or release tag mismatch", async () => {
+    const fixture = await makeFixture();
+    try {
+      await writeFile(
+        join(fixture.cwd, "package.json"),
+        JSON.stringify({ dependencies: { "@assistant-ui/react": "0.16.1" } }),
+      );
+      await assert.rejects(checkLocal(fixture.cwd, fixture.manifest), /tag does not match/);
+    } finally {
+      await rm(fixture.cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects an unreviewed Thread patch", async () => {
+    const fixture = await makeFixture();
+    try {
+      await writeFile(
+        join(fixture.cwd, "components/assistant-ui/elements/thread.aui.tsx"),
+        'export const Thread = "unreviewed";\n',
+      );
+      await assert.rejects(
+        checkLocal(fixture.cwd, fixture.manifest),
+        /Unexpected functional drift/,
+      );
+    } finally {
+      await rm(fixture.cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects upstream tree drift or missing upstream paths", () => {
+    const entry = {
+      path: "components/assistant-ui/upstream/source.ts",
+      upstreamPath: "packages/ui/source.ts",
+      upstreamBlob: "a".repeat(40),
+    };
+    const manifest: Parameters<typeof checkTree>[0] = {
+      formatter: "oxfmt@0.68.0",
+      upstream: {
+        repository: "assistant-ui/assistant-ui",
+        commit: "c".repeat(40),
+        tag: "@assistant-ui/react@0.16.0",
+      },
+      files: [entry],
+      patchedFiles: [],
+    };
+    assert.doesNotThrow(() =>
+      checkTree(manifest, new Map([[entry.upstreamPath, entry.upstreamBlob]]), "pinned"),
     );
-    const checkedInManifest = JSON.parse(manifestText) as typeof manifest;
+    assert.throws(() => checkTree(manifest, new Map(), "latest"), /latest upstream drift/);
+  });
+
+  it("keeps all immutable copies in the boundary and the approved Thread outside it", async () => {
+    const manifest = JSON.parse(
+      await readFile(new URL("../docs/assistant-ui-source.json", import.meta.url), "utf8"),
+    ) as Parameters<typeof checkLocal>[1];
+    assert.equal(manifest.files.length, 21);
     assert.deepEqual(
-      checkedInManifest.files.map((file) => file.path),
+      manifest.files.map((entry) => entry.path),
       [
-        "components/assistant-ui/elements/attachment-state.ts",
-        "components/assistant-ui/elements/attachment.aui.tsx",
-        "components/assistant-ui/elements/attachment.shared.tsx",
-        "components/assistant-ui/elements/collapsible-root.tsx",
-        "components/assistant-ui/elements/file.tsx",
-        "components/assistant-ui/elements/follow-up-suggestions.aui.tsx",
-        "components/assistant-ui/elements/image.tsx",
-        "components/assistant-ui/elements/markdown-text.tsx",
-        "components/assistant-ui/elements/media-player.tsx",
-        "components/assistant-ui/elements/model-selector.shared.tsx",
-        "components/assistant-ui/elements/model-selector.tsx",
-        "components/assistant-ui/elements/reasoning.aui.tsx",
-        "components/assistant-ui/elements/reasoning.tsx",
-        "components/assistant-ui/elements/surfaces.tsx",
-        "components/assistant-ui/elements/thread.aui.tsx",
-        "components/assistant-ui/elements/tool-fallback.aui.tsx",
-        "components/assistant-ui/elements/tool-group.aui.tsx",
-        "components/assistant-ui/elements/tooltip-icon-button.tsx",
-        "components/assistant-ui/utils/href.ts",
-        "components/assistant-ui/utils/model-selection.ts",
-        "components/assistant-ui/utils/useIsomorphicLayoutEffect.ts",
+        "components/assistant-ui/upstream/elements/attachment-state.ts",
+        "components/assistant-ui/upstream/elements/attachment.aui.tsx",
+        "components/assistant-ui/upstream/elements/attachment.shared.tsx",
+        "components/assistant-ui/upstream/elements/collapsible-root.tsx",
+        "components/assistant-ui/upstream/elements/file.tsx",
+        "components/assistant-ui/upstream/elements/follow-up-suggestions.aui.tsx",
+        "components/assistant-ui/upstream/elements/image.tsx",
+        "components/assistant-ui/upstream/elements/markdown-text.tsx",
+        "components/assistant-ui/upstream/elements/media-player.tsx",
+        "components/assistant-ui/upstream/elements/model-selector.shared.tsx",
+        "components/assistant-ui/upstream/elements/model-selector.tsx",
+        "components/assistant-ui/upstream/elements/reasoning.aui.tsx",
+        "components/assistant-ui/upstream/elements/reasoning.tsx",
+        "components/assistant-ui/upstream/elements/surfaces.tsx",
+        "components/assistant-ui/upstream/elements/tool-fallback.aui.tsx",
+        "components/assistant-ui/upstream/elements/tool-group.aui.tsx",
+        "components/assistant-ui/upstream/elements/tooltip-icon-button.tsx",
+        "components/assistant-ui/upstream/utils/href.ts",
+        "components/assistant-ui/upstream/utils/model-selection.ts",
+        "components/assistant-ui/upstream/utils/useIsomorphicLayoutEffect.ts",
+        "components/assistant-ui/upstream/LICENSE",
       ],
     );
-    assert.ok(checkedInManifest.files.every((file) => file.upstreamBlob.length === 40));
     assert.deepEqual(
-      checkedInManifest.files.flatMap((file) =>
-        file.approvedPatches.map((patch) => [file.path, patch.name]),
-      ),
+      manifest.patchedFiles.map((entry) => [
+        entry.path,
+        entry.approvedPatches.map((patch) => patch.name),
+      ]),
       [
-        ["components/assistant-ui/elements/thread.aui.tsx", "External agent content slots"],
-        ["components/assistant-ui/elements/thread.aui.tsx", "Quiet overflow scrollbar"],
         [
           "components/assistant-ui/elements/thread.aui.tsx",
-          "Remove app-rendered welcome suggestions",
+          [
+            "External agent content slots",
+            "Quiet overflow scrollbar",
+            "Remove app-rendered welcome suggestions",
+          ],
         ],
       ],
-    );
-    assert.equal(
-      checkedInManifest.files.some((file) => file.path.endsWith("session-controls.tsx")),
-      false,
     );
   });
 });

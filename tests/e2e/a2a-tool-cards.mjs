@@ -78,7 +78,16 @@ try {
           ...ids,
           artifact: {
             artifactId: "a",
-            parts: [{ text: "Final answer PINEAPPLE", mediaType: "text/plain" }],
+            parts: [
+              {
+                text: `Final answer PINEAPPLE\n\n${Array.from(
+                  { length: 120 },
+                  (_, index) =>
+                    `Response detail ${index + 1}: A2A fixture content for viewport overflow.`,
+                ).join("\n\n")}`,
+                mediaType: "text/plain",
+              },
+            ],
           },
         },
       }),
@@ -116,7 +125,8 @@ try {
   const page = await (await browser.newContext()).newPage();
   page.setDefaultTimeout(15_000);
   await page.goto(app);
-  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByRole("combobox", { name: "Run with", exact: true }).click();
+  await page.getByRole("option", { name: "Manage External Agents…", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Add agent" }).click();
   await dialog.getByLabel("Protocol").selectOption("a2a");
@@ -137,12 +147,34 @@ try {
   await expect(reply).not.toContainText("Running execute");
   release();
   await expect(reply).toContainText("Final answer PINEAPPLE");
+  const viewport = page.locator('[data-slot="aui_thread-viewport"]');
+  await expect
+    .poll(() => viewport.evaluate((element) => element.scrollHeight > element.clientHeight))
+    .toBe(true);
   assert.equal(await reply.getByText("execute", { exact: true }).count(), 2, "one card per call");
   await expect(reply).not.toContainText("toolCall");
   await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeVisible();
+  await viewport.hover();
+  const scrollbarColor = () =>
+    viewport.evaluate(
+      (element) => getComputedStyle(element, "::-webkit-scrollbar-thumb").backgroundColor,
+    );
+  await expect.poll(scrollbarColor).not.toBe("rgba(0, 0, 0, 0)");
+  await page.mouse.wheel(0, 700);
+  await expect(viewport).toHaveAttribute("data-scrolling", "true");
+  const bounds = await viewport.boundingBox();
+  assert.ok(bounds, "Thread viewport must have a visible bounding box");
+  const outsideX = bounds.x + bounds.width + 2;
+  await page.mouse.move(outsideX, bounds.y + bounds.height / 2);
+  await expect.poll(() => viewport.evaluate((element) => element.matches(":hover"))).toBe(false);
+  await expect.poll(scrollbarColor).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(viewport).toHaveAttribute("data-scrolling", "false", { timeout: 2_000 });
+  await expect.poll(scrollbarColor).toBe("rgba(0, 0, 0, 0)");
   assert.deepEqual(methods, ["SendStreamingMessage"], "prompt must be sent exactly once");
   await page.screenshot({ path: ".playwright-mcp/a2a-tool-cards.png" });
-  console.log("A2A_TOOL_CARDS_E2E_OK two cards persist beside the final answer, no raw JSON");
+  console.log(
+    "A2A_TOOL_CARDS_E2E_OK two cards and final answer; overflow, hover, transient scrollbar",
+  );
 } finally {
   release?.();
   await browser?.close();
