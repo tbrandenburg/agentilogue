@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnCodexAppServer, type RpcClient } from "./client";
@@ -47,10 +48,12 @@ const removeScratch = () =>
   );
 after(async () => {
   rpc?.close();
-  await removeScratch();
-  // A SIGTERMed codex may still recreate `.tmp` while it exits, so sweep again once it is gone.
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-  await removeScratch();
+  // A SIGTERMed codex may recreate `.tmp` while it exits, so sweep until the dirs stay gone.
+  for (let gone = 0, i = 0; gone < 3 && i < 40; i += 1) {
+    await removeScratch();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    gone = scratch.some((dir) => existsSync(dir)) ? 0 : gone + 1;
+  }
 });
 
 const denied = (status: number) => (error: unknown) =>
