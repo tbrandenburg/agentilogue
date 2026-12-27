@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnCodexAppServer, type RpcClient } from "./client";
 import { createCredentialHome, type CredentialHome } from "./credential-home";
-import { Denied, createMcpAppsGateway, type McpAppsGateway } from "./gateway";
+import { Denied, createMcpAppsGateway, type Decision, type McpAppsGateway } from "./gateway";
 
 // Opt-in: real authenticated model turns. Needs AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1 and
 // AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE=<path to an auth.json>. The file is copied (never read)
@@ -49,56 +49,99 @@ after(() => creds?.remove());
 
 const denied = (status: number) => (error: unknown) =>
   error instanceof Denied && error.status === status;
+const O = "http://127.0.0.1:8143";
+const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const inc = {
+  method: "tools/call",
+  params: { name: "increment", serverId: "fixture" },
+};
+
+// Drives a turn like the browser would: polls, answers every elicitation with `decide`.
+const drive = async (api: McpAppsGateway, token: string, decide: Decision, until = () => false) => {
+  const answered: string[] = [];
+  for (let i = 0; i < 400; i += 1) {
+    const poll = api.poll(token, O);
+    for (const approval of poll.approvals) {
+      assert.equal(approval.kind, "elicitation");
+      answered.push(approval.prompt);
+      api.resolve(token, O, approval.id, decide);
+    }
+    if (poll.turn?.status === "done" || until()) return { poll, answered };
+    await tick(250);
+  }
+  throw new Error("turn did not finish");
+};
+const done = (poll: ReturnType<McpAppsGateway["poll"]>) => {
+  assert.equal(poll.turn?.status, "done");
+  if (poll.turn?.status !== "done") throw new Error("unreachable");
+  return poll.turn;
+};
 
 describe("real Codex model turn", { skip: !enabled }, () => {
   it(
-    "projects the real mcpToolCall item, renders data and allows an app-initiated call",
+    "waits for the user on the model's elicitation, then renders data and gates an app-initiated call",
     { timeout: 120_000 },
     async () => {
-      const result = await gateway.runTurn(CALL, "accept", model);
+      const { token } = await gateway.beginTurn(O, CALL, model);
+      const first = await (async () => {
+        for (let i = 0; i < 200; i += 1) {
+          const poll = gateway.poll(token, O);
+          if (poll.approvals.length) return poll;
+          await tick(250);
+        }
+        throw new Error("no elicitation surfaced");
+      })();
+      assert.equal(
+        first.turn?.status,
+        "running",
+        "the turn waits for the user, nothing auto-accepted",
+      );
+      assert.equal(first.approvals[0]?.kind, "elicitation");
+      assert.equal(first.approvals[0]?.tool, "show_counter");
+      gateway.resolve(token, O, first.approvals[0]?.id ?? "", "accept");
+      const result = done((await drive(gateway, token, "accept")).poll);
       assert.equal(result.outcome.turnStatus, "completed");
       assert.equal(result.outcome.toolStatus, "completed");
       assert.deepEqual(
-        result.outcome.approvals.map((a) => a.kind),
-        ["mcp_tool_call"],
+        result.outcome.approvals.map((a) => [a.kind, a.by]),
+        [["mcp_tool_call", "user"]],
       );
-      assert.equal(result.start?.part.resourceUri, "ui://fixture/counter.html");
+      assert.equal(result.part?.resourceUri, "ui://fixture/counter.html");
       assert.deepEqual(
-        (result.start?.part.output as { structuredContent: unknown } | undefined)
-          ?.structuredContent,
-        { count: 0, tool: "show_counter" },
+        ((result.part?.output ?? {}) as { structuredContent: unknown }).structuredContent,
+        {
+          count: 0,
+          tool: "show_counter",
+        },
       );
-      const token = result.start?.token ?? null;
-      const asked = rpc.rejectedServerRequests.length;
-      const call = await gateway.handle(token, {
-        method: "tools/call",
-        params: { name: "increment", serverId: "fixture", arguments: { by: 1 } },
-      });
-      assert.deepEqual((call as { structuredContent: unknown }).structuredContent, {
+      // Codex raises no request for app-initiated calls; the gateway's own approval gates them
+      const call = gateway.handle(token, O, inc);
+      for (let i = 0; i < 100 && !gateway.poll(token, O).approvals.length; i += 1) await tick(50);
+      const [ask] = gateway.poll(token, O).approvals;
+      assert.equal(ask?.kind, "app-tool-call");
+      gateway.resolve(token, O, ask?.id ?? "", "accept");
+      assert.deepEqual(((await call) as { structuredContent: unknown }).structuredContent, {
         count: 1,
         tool: "increment",
       });
-      assert.equal(
-        rpc.rejectedServerRequests.length,
-        asked,
-        "app-initiated call raised no approval request",
-      );
       await assert.rejects(
-        gateway.handle(token, {
-          method: "tools/call",
-          params: { name: "secret_model_only", serverId: "fixture" },
+        gateway.handle(token, O, {
+          ...inc,
+          params: { ...inc.params, name: "secret_model_only" },
         }),
         denied(403),
       );
+      assert.deepEqual(rpc.rejectedServerRequests, []);
     },
   );
 
   it(
-    "records a declined approval as a failed item with no app part",
+    "records a declined elicitation as a failed item with no app part",
     { timeout: 120_000 },
     async () => {
-      const result = await gateway.runTurn(CALL, "decline", model);
-      assert.equal(result.start, undefined);
+      const { token } = await gateway.beginTurn(O, CALL, model);
+      const result = done((await drive(gateway, token, "decline")).poll);
+      assert.equal(result.part, undefined);
       assert.equal(result.outcome.toolStatus, "failed");
       assert.match(result.outcome.toolError ?? "", /rejected/);
       assert.equal(result.outcome.approvals[0]?.decision, "decline");
@@ -106,26 +149,29 @@ describe("real Codex model turn", { skip: !enabled }, () => {
   );
 
   it(
-    "isolates sessions: tokens are per thread, but Codex accepts a foreign threadId",
+    "owns threads per session: foreign origin, stale token and foreign threadId are refused by the gateway",
     { timeout: 120_000 },
     async () => {
-      const a = await gateway.runTurn(CALL, "accept", model);
-      const b = await gateway.runTurn(CALL, "accept", model);
-      assert.notEqual(a.start?.token, b.start?.token);
-      await gateway.end(a.start?.token ?? null);
-      await assert.rejects(
-        gateway.handle(a.start?.token ?? null, {
-          method: "tools/call",
-          params: { name: "increment", serverId: "fixture" },
-        }),
-        denied(403),
-      );
-      await gateway.handle(b.start?.token ?? null, {
-        method: "tools/call",
-        params: { name: "increment", serverId: "fixture" },
-      });
-      const threads = (await rpc.request("thread/loaded/list", {})) as { data: string[] };
+      const a = await gateway.beginTurn(O, CALL, model);
+      const b = await gateway.beginTurn(O, CALL, model);
+      assert.notEqual(a.token, b.token);
+      await drive(gateway, a.token, "accept");
+      await drive(gateway, b.token, "accept");
+      assert.throws(() => gateway.poll(a.token, "http://evil.example"), denied(403));
+      const threads = (await rpc.request("thread/loaded/list", {})) as {
+        data: string[];
+      };
       const foreign = threads.data[0];
+      await assert.rejects(
+        gateway.handle(a.token, O, {
+          ...inc,
+          params: { ...inc.params, threadId: foreign },
+        }),
+        denied(400),
+      );
+      await gateway.end(a.token, O);
+      assert.throws(() => gateway.poll(a.token, O), denied(403));
+      assert.ok(gateway.poll(b.token, O), "the other session is unaffected");
       const raw = await rpc.request("mcpServer/tool/call", {
         threadId: foreign,
         server: "fixture",
@@ -134,71 +180,54 @@ describe("real Codex model turn", { skip: !enabled }, () => {
       });
       assert.ok(
         (raw as { structuredContent: unknown }).structuredContent,
-        "Codex executed a call for a thread this client did not create in this turn",
+        "Codex itself executes a call for any live thread id: ownership is app-owned",
       );
     },
   );
 
   it(
-    "interrupt mid-call ends the turn as interrupted and leaves the tool item without completion",
+    "interrupt mid-call ends the turn as 'interrupted - outcome unknown' (no item/completed)",
     { timeout: 120_000 },
     async () => {
-      const threadId = (
-        (await rpc.request("thread/start", { cwd: join(root, "ws") })) as { thread: { id: string } }
-      ).thread.id;
-      const events: string[] = [];
-      const started = Promise.withResolvers<void>();
-      const finished = Promise.withResolvers<string>();
-      const stop = rpc.subscribe((method, params) => {
-        const p = params as {
-          item?: { type?: string; status?: string };
-          turn?: { status: string };
-        };
-        if (method === "item/started" && p.item?.type === "mcpToolCall") started.resolve();
-        if (method === "item/completed" && p.item?.type === "mcpToolCall")
-          events.push(`completed:${p.item.status}`);
-        if (method === "turn/completed" && p.turn) finished.resolve(p.turn.status);
-      });
-      rpc.setServerRequestHandler(() => ({ action: "accept", content: null, _meta: null }));
-      try {
-        const turn = (await rpc.request("turn/start", {
-          threadId,
-          model,
-          input: [{ type: "text", text: SLOW, text_elements: [] }],
-        })) as { turn: { id: string } };
-        await started.promise;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        await rpc.request("turn/interrupt", { threadId, turnId: turn.turn.id });
-        assert.equal(await finished.promise, "interrupted");
-        assert.deepEqual(events, [], "no item/completed for the interrupted mcpToolCall");
-      } finally {
-        stop();
-        rpc.setServerRequestHandler(undefined);
+      const { token } = await gateway.beginTurn(O, SLOW, model);
+      let accepted = 0;
+      for (let i = 0; i < 200 && accepted === 0; i += 1) {
+        for (const approval of gateway.poll(token, O).approvals) {
+          gateway.resolve(token, O, approval.id, "accept");
+          accepted += 1;
+        }
+        await tick(250);
       }
+      await tick(2000);
+      await gateway.interrupt(token, O);
+      const result = done((await drive(gateway, token, "decline")).poll);
+      assert.equal(result.outcome.turnStatus, "interrupted");
+      assert.equal(result.outcome.toolStatus, "unknown");
+      assert.equal(result.outcome.toolError, "interrupted - outcome unknown");
+      assert.equal(result.part, undefined);
     },
   );
 
-  it("surfaces a disconnect mid-turn as an unknown outcome", { timeout: 120_000 }, async () => {
-    const local = await spawnClient();
-    local.setServerRequestHandler(() => ({ action: "accept", content: null, _meta: null }));
-    const threadId = (
-      (await local.request("thread/start", { cwd: join(root, "ws") })) as { thread: { id: string } }
-    ).thread.id;
-    const called = Promise.withResolvers<void>();
-    local.subscribe((method, params) => {
-      const item = (params as { item?: { type?: string } }).item;
-      if (method === "item/started" && item?.type === "mcpToolCall") called.resolve();
-    });
-    const pending = local.request("turn/start", {
-      threadId,
-      model,
-      input: [{ type: "text", text: SLOW, text_elements: [] }],
-    });
-    await pending;
-    await called.promise;
-    const next = local.request("thread/read", { threadId });
-    local.close();
-    await assert.rejects(next, /outcome unknown|closed/);
-    await assert.rejects(local.request("thread/read", { threadId }), /outcome unknown/);
-  });
+  it(
+    "surfaces a disconnect mid-turn as 'disconnected - outcome unknown'",
+    { timeout: 120_000 },
+    async () => {
+      const local = await spawnClient();
+      const api = createMcpAppsGateway(local, join(root, "ws"));
+      const { token } = await api.beginTurn(O, SLOW, model);
+      let accepted = 0;
+      for (let i = 0; i < 200 && accepted === 0; i += 1) {
+        for (const approval of api.poll(token, O).approvals) {
+          api.resolve(token, O, approval.id, "accept");
+          accepted += 1;
+        }
+        await tick(250);
+      }
+      await tick(2000);
+      local.close();
+      const result = done(api.poll(token, O));
+      assert.equal(result.outcome.turnStatus, "disconnected");
+      assert.equal(result.outcome.toolError, "disconnected - outcome unknown");
+    },
+  );
 });

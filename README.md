@@ -121,6 +121,8 @@ See the [AG-UI guide](docs/ag-ui.md) and [A2A guide](docs/a2a.md) for supported 
 
 See each integration guide for its authorization, cancellation and recovery limits.
 
+The flag-gated Codex native MCP Apps spike is not a supported lane; its proposed security boundary is recorded in [ADR 0003](docs/decisions/0003-codex-native-mcp-apps-boundary.md).
+
 ## Architecture
 
 One assistant-ui conversation surface, separate runtimes. ACP uses an app-owned backend; other agent integrations use maintained adapters directly.
