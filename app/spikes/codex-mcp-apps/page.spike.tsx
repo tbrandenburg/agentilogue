@@ -4,7 +4,7 @@ import { Demo } from "./demo";
 
 export const dynamic = "force-dynamic";
 
-export default function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ mode?: string }> }) {
   if (!spikeEnabled()) notFound();
-  return <Demo />;
+  return <Demo fixture={(await searchParams).mode !== "turn"} />;
 }

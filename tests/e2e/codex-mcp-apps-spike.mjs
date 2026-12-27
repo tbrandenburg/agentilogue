@@ -95,29 +95,34 @@ const positiveLeg = async () => {
     await mkdir(shots, { recursive: true });
     const page = await browser.newPage();
     const requests = [];
+    let pageToken;
     page.on("request", (req) => {
-      if (req.url().includes("/api/spikes/codex-mcp-apps")) requests.push(req.postData());
+      if (!req.url().includes("/api/spikes/codex-mcp-apps")) return;
+      requests.push(req.postData());
+      pageToken ??= req.headers()["x-spike-session"];
     });
     await page.goto(`${dev.base}/spikes/codex-mcp-apps`);
     const out = page.frameLocator("iframe").first().locator("#out");
     const frame = page.frameLocator("iframe").first();
     await out.getByText('result:{"count":0,"tool":"show_counter"}').waitFor({ timeout: 90_000 });
     // app-initiated call: nothing runs until the user answers; Deny is an explicit denial
+    const allow = page.getByRole("button", { name: "Allow", exact: true });
+    const deny = page.getByRole("button", { name: "Deny", exact: true });
     await frame.locator("#inc").click();
-    const approval = page.getByTestId("approval");
-    await approval.getByText('Allow this app to run tool "increment"').waitFor({ timeout: 30_000 });
-    await approval.getByRole("button", { name: "Deny" }).click();
+    await allow.waitFor({ timeout: 30_000 });
+    await page.getByText('Allow this app to run tool "increment"').waitFor();
+    await deny.click();
     await out.getByText("inc:").waitFor({ timeout: 30_000 });
     assert.ok(!(await out.textContent()).includes('"count":1'), "denied call must not run");
-    await approval.waitFor({ state: "detached", timeout: 10_000 }); // else Approve can hit the stale card
+    await page.getByText("Not approved").waitFor();
     await frame.locator("#inc").click();
-    await approval.getByRole("button", { name: "Approve" }).click();
+    await allow.click();
     await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
-    await approval.waitFor({ state: "detached", timeout: 10_000 });
+    await allow.waitFor({ state: "detached", timeout: 10_000 });
     await frame.locator("#secret").click();
     await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
-    assert.equal(await approval.count(), 0, "invisible tool raises no approval");
-    await page.screenshot({ path: `${shots}/issue-147-codex-mcp-app.png` });
+    assert.equal(await allow.count(), 0, "invisible tool raises no approval");
+    await page.screenshot({ path: `${shots}/issue-148-codex-thread-fixture.png` });
     const methods = requests.map((body) => JSON.parse(body).method);
     assert.ok(methods.includes("mcp-apps/read-resource"));
     assert.equal(methods.filter((m) => m === "tools/call").length, 3);
@@ -136,7 +141,11 @@ const positiveLeg = async () => {
       ),
       [],
     );
-    assert.equal(await page.getByTestId("tool-part").count(), 1);
+    // dev StrictMode starts the session twice: the superseded one must be ended, leaving exactly one live
+    const count = (name) => methods.filter((m) => m === name).length;
+    assert.equal(count("spike/start"), 2, "StrictMode double start expected in dev");
+    assert.equal(count("spike/start") - count("spike/end"), 1, "superseded session was ended");
+    assert.equal(await page.getByTestId("codex-thread").locator("iframe").count(), 1);
     // adversarial, with a real token: foreign origin, oversized body, replayed approval, ended session
     const mint = await (await post(dev.base, { method: "spike/start" })).json();
     const withToken = (base, body, headers = {}) =>
@@ -177,6 +186,22 @@ const positiveLeg = async () => {
       params: { name: "increment", serverId: "fixture" },
     });
     assert.equal(noToken.status, 403);
+    // leaving the page ends its session (unmount / pagehide) so the token stops working
+    await page.goto("about:blank");
+    const stale = () =>
+      fetch(`${dev.base}/api/spikes/codex-mcp-apps`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: dev.base,
+          "x-spike-session": pageToken,
+        },
+        body: JSON.stringify({ method: "session/poll" }),
+      });
+    assert.ok(pageToken);
+    for (let i = 0; i < 20 && (await stale()).status !== 403; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal((await stale()).status, 403, "page session must end when the page is left");
     console.log("PASS flag-on dev leg", methods.join(","));
   } finally {
     await browser.close();
@@ -212,6 +237,7 @@ const authLeg = async () => {
     browser = await chromium.launch();
     const page = await browser.newPage();
     const methods = [];
+    page.on("pageerror", (error) => assert.fail(`page error: ${error.message}`));
     page.on("request", (req) => {
       if (req.url().includes("/api/spikes/codex-mcp-apps"))
         methods.push(JSON.parse(req.postData()).method);
@@ -219,23 +245,32 @@ const authLeg = async () => {
     await page.goto(`${dev.base}/spikes/codex-mcp-apps?mode=turn`);
     const frame = page.frameLocator("iframe").first();
     const out = frame.locator("#out");
-    const approvalCard = page.getByTestId("approval");
+    const allow = page.getByRole("button", { name: "Allow", exact: true });
+    await page
+      .getByRole("textbox")
+      .fill(
+        "Call the show_counter tool from the fixture MCP server once, then reply with the word done.",
+      );
+    await page.getByRole("button", { name: "Send message" }).click();
     // Codex's own approval for the model's call must reach the user, not be auto-answered
-    await approvalCard.getByText("fixture").waitFor({ timeout: 120_000 });
-    await approvalCard.getByRole("button", { name: "Approve" }).click();
+    await allow.waitFor({ timeout: 120_000 }).catch(async (error) => {
+      await mkdir(".playwright-mcp", { recursive: true });
+      await page.screenshot({ path: ".playwright-mcp/issue-148-real-turn-failure.png" });
+      throw error;
+    });
+    await allow.click();
     await out.getByText('result:{"count":0,"tool":"show_counter"}').waitFor({ timeout: 120_000 });
     await frame.locator("#inc").click();
-    await approvalCard
-      .getByText('Allow this app to run tool "increment"')
-      .waitFor({ timeout: 30_000 });
-    await approvalCard.getByRole("button", { name: "Approve" }).click();
+    await allow.waitFor({ timeout: 30_000 });
+    await page.getByText('Allow this app to run tool "increment"').waitFor();
+    await allow.click();
     await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
-    await approvalCard.waitFor({ state: "detached", timeout: 10_000 });
+    await allow.waitFor({ state: "detached", timeout: 10_000 });
     await frame.locator("#secret").click();
     await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
     await mkdir(".playwright-mcp", { recursive: true });
     await page.screenshot({
-      path: ".playwright-mcp/issue-147-codex-real-turn.png",
+      path: ".playwright-mcp/issue-148-codex-thread-real-turn.png",
     });
     assert.ok(methods.includes("spike/turn") && !methods.includes("spike/start"));
     assert.equal(methods.filter((m) => m === "approval/resolve").length, 2);
