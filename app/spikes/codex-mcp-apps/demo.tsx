@@ -15,17 +15,31 @@ import { useEffect, useMemo, useState } from "react";
 
 const ENDPOINT = "/api/spikes/codex-mcp-apps";
 
-type Started = {
-  token: string;
-  part: {
-    toolCallId: string;
-    toolName: string;
-    serverId: string;
-    resourceUri: string;
-    text: string;
-    output: unknown;
-  };
+type Part = {
+  toolCallId: string;
+  toolName: string;
+  serverId: string;
+  resourceUri: string;
+  text: string;
+  output: unknown;
 };
+type Started = { token: string; part: Part };
+type Approval = { id: string; kind: string; prompt: string; tool?: string };
+type Poll = {
+  approvals: Approval[];
+  turn?: { status: "running" } | { status: "done"; outcome: Outcome; part?: Part };
+};
+type Outcome = { turnStatus: string; toolStatus?: string; toolError?: string };
+
+const post = (token: string | undefined, body: unknown) =>
+  fetch(ENDPOINT, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { "x-spike-session": token } : {}),
+    },
+    body: JSON.stringify(body),
+  });
 
 const Message = () => (
   <MessagePrimitive.Parts>
@@ -51,7 +65,10 @@ function Thread({ started }: { started: Started }) {
             args: {},
             result: started.part.text,
             mcp: {
-              app: { resourceUri: started.part.resourceUri, serverId: started.part.serverId },
+              app: {
+                resourceUri: started.part.resourceUri,
+                serverId: started.part.serverId,
+              },
             },
           },
         ],
@@ -87,39 +104,76 @@ function Thread({ started }: { started: Started }) {
 }
 
 export function Demo() {
-  const [started, setStarted] = useState<Started>();
+  const [session, setSession] = useState<{ token: string; part?: Part }>();
+  const [poll, setPoll] = useState<Poll>();
   const [error, setError] = useState<string>();
   useEffect(() => {
     let cancelled = false;
+    let token: string | undefined;
     const realTurn = new URLSearchParams(window.location.search).get("mode") === "turn";
-    void fetch(ENDPOINT, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(
-        realTurn ? { method: "spike/turn", decision: "accept" } : { method: "spike/start" },
-      ),
-    })
+    void post(undefined, { method: realTurn ? "spike/turn" : "spike/start" })
       .then((res) =>
-        res.ok ? (res.json() as Promise<Started>) : Promise.reject(new Error(String(res.status))),
+        res.ok
+          ? (res.json() as Promise<Partial<Started>>)
+          : Promise.reject(new Error(String(res.status))),
       )
       .then((body) => {
-        if (cancelled) return;
-        if (!realTurn) return setStarted(body as Started);
-        const turn = body as { start?: Started };
-        if (turn.start) setStarted(turn.start);
-        else setError("turn produced no completed MCP App tool call");
+        token = body.token;
+        if (cancelled && token) return void post(token, { method: "spike/end" });
+        if (token) setSession({ token, ...(body.part ? { part: body.part } : {}) });
       })
       .catch((cause: Error) => !cancelled && setError(cause.message));
     return () => {
       cancelled = true;
     };
   }, []);
+  const token = session?.token;
+  useEffect(() => {
+    if (!token) return;
+    const timer = setInterval(() => {
+      void post(token, { method: "session/poll" })
+        .then((res) =>
+          res.ok ? (res.json() as Promise<Poll>) : Promise.reject(new Error(String(res.status))),
+        )
+        .then(setPoll)
+        .catch((cause: Error) => setError(cause.message));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [token]);
+  const part = session?.part ?? (poll?.turn?.status === "done" ? poll.turn.part : undefined);
+  const callId = part?.toolCallId;
+  // each poll returns a fresh part object; keep Thread's input stable or the iframe remounts every poll
+  const started = useMemo(() => (token && part ? { token, part } : undefined), [token, callId]);
   if (error) return <p>spike failed: {error}</p>;
-  if (!started) return <p>starting…</p>;
+  const outcome = poll?.turn?.status === "done" ? poll.turn.outcome : undefined;
   return (
     <main style={{ maxWidth: 640, margin: "2rem auto" }}>
       <h1>Codex MCP Apps spike (non-production)</h1>
-      <Thread started={started} />
+      {poll?.approvals.map((approval) => (
+        <div key={approval.id} data-testid="approval">
+          <p>{approval.prompt}</p>
+          {(["accept", "decline"] as const).map((decision) => (
+            <button
+              key={decision}
+              onClick={() =>
+                void post(token, {
+                  method: "approval/resolve",
+                  id: approval.id,
+                  decision,
+                })
+              }
+            >
+              {decision === "accept" ? "Approve" : "Deny"}
+            </button>
+          ))}
+        </div>
+      ))}
+      {outcome && !part && (
+        <p data-testid="outcome">
+          {outcome.turnStatus}: {outcome.toolError ?? outcome.toolStatus ?? "no app"}
+        </p>
+      )}
+      {started ? <Thread started={started} /> : <p>waiting…</p>}
     </main>
   );
 }

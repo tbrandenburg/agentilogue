@@ -1,151 +1,147 @@
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
 import type { RpcClient } from "./client";
+import {
+  MAX_PENDING_APPROVALS,
+  createApprovals,
+  type Approval,
+  type Approvals,
+  type Decision,
+} from "./approvals";
+import {
+  APP_MIME,
+  Denied,
+  HostRequest,
+  MAX_ARGUMENT_BYTES,
+  MAX_RESPONSE_BYTES,
+  ReadResult,
+  StatusList,
+  ThreadStarted,
+  ToolResult,
+  capped,
+  sanitizeUiMeta,
+} from "./policy";
+import { DISCONNECTED, createTurn, type Part, type Turn, type TurnState } from "./turn";
 
-const APP_MIME = "text/html;profile=mcp-app";
+export { Denied } from "./policy";
+export type { Decision } from "./approvals";
+export type { TurnOutcome } from "./turn";
 
-const UiMeta = z.object({
-  resourceUri: z.string().optional(),
-  visibility: z.array(z.enum(["model", "app"])).optional(),
-});
-const StatusList = z.object({
-  data: z.array(
-    z.object({
-      name: z.string(),
-      tools: z.record(
-        z.string(),
-        z.object({ name: z.string(), _meta: z.object({ ui: UiMeta.optional() }).nullish() }),
-      ),
-    }),
-  ),
-});
-const TurnStarted = z.object({ turn: z.object({ id: z.string() }) });
-const ThreadStarted = z.object({ thread: z.object({ id: z.string() }) });
-const ToolResult = z.object({
-  content: z.array(z.unknown()),
-  structuredContent: z.unknown().optional(),
-  isError: z.boolean().optional(),
-});
-const ReadResult = z.object({
-  contents: z.array(
-    z.object({
-      uri: z.string(),
-      mimeType: z.string().nullish(),
-      text: z.string().optional(),
-      _meta: z.object({ ui: z.record(z.string(), z.unknown()).optional() }).nullish(),
-    }),
-  ),
-});
-const McpToolCallItem = z.object({
-  type: z.literal("mcpToolCall"),
-  id: z.string(),
-  server: z.string(),
-  tool: z.string(),
-  status: z.string(),
-  mcpAppResourceUri: z.string().nullish(),
-  mcpAppUi: z.object({ resourceUri: z.string() }).nullish(),
-  result: z
-    .object({ content: z.array(z.unknown()), structuredContent: z.unknown(), _meta: z.unknown() })
-    .nullish(),
-  error: z.object({ message: z.string() }).nullish(),
-});
-const ItemNotification = z.object({
-  threadId: z.string(),
-  item: z.object({ type: z.string() }).loose(),
-});
-const TurnCompleted = z.object({
-  threadId: z.string(),
-  turn: z.object({ status: z.string(), error: z.unknown().optional() }),
-});
-const Elicitation = z.object({
-  threadId: z.string(),
-  serverName: z.string(),
-  _meta: z
-    .object({ codex_approval_kind: z.string().optional(), tool_name: z.string().optional() })
-    .nullish(),
-});
-const HostRequest = z.discriminatedUnion("method", [
-  z.object({
-    method: z.literal("mcp-apps/read-resource"),
-    params: z.object({ uri: z.string(), serverId: z.string() }),
-  }),
-  z.object({
-    method: z.literal("resources/read"),
-    params: z.object({ uri: z.string(), serverId: z.string() }),
-  }),
-  z.object({
-    method: z.literal("tools/call"),
-    params: z.object({
-      name: z.string(),
-      serverId: z.string(),
-      arguments: z.record(z.string(), z.unknown()).optional(),
-    }),
-  }),
-]);
-
-export class Denied extends Error {
-  constructor(
-    message: string,
-    readonly status: 400 | 403 | 429,
-  ) {
-    super(message);
-  }
-}
-
-export type DemoStart = {
-  token: string;
-  part: {
-    toolCallId: string;
-    toolName: string;
-    serverId: string;
-    resourceUri: string;
-    text: string;
-    output: unknown;
-  };
-};
-
-export type Decision = "accept" | "decline";
-
-export type TurnOutcome = {
-  turnStatus: string;
-  toolStatus: string | undefined;
-  toolError: string | undefined;
-  approvals: { kind: string | undefined; tool: string | undefined; decision: Decision }[];
-  uriSource: "mcpAppUi" | "mcpAppResourceUri" | undefined;
-};
+export type Poll = { approvals: Approval[]; turn: TurnState | undefined };
 
 export type McpAppsGateway = {
-  /** Real model turn: Codex emits the mcpToolCall item; it is projected to the same part shape. */
-  runTurn: (
-    prompt: string,
-    decision: Decision,
-    model?: string,
-  ) => Promise<{ start?: DemoStart; outcome: TurnOutcome }>;
-  start: (server: string, tool: string) => Promise<DemoStart>;
-  handle: (token: string | null, body: unknown) => Promise<unknown>;
-  end: (token: string | null) => Promise<{ unsubscribed: boolean; reason?: string }>;
+  /** Deterministic fixture path (no model): the gateway itself starts a thread and runs the tool once. */
+  start: (owner: string, server: string, tool: string) => Promise<{ token: string; part: Part }>;
+  /** Real model turn on a new thread; the browser then polls and resolves approvals. */
+  beginTurn: (owner: string, prompt: string, model?: string) => Promise<{ token: string }>;
+  poll: (token: string | null, owner: string) => Poll;
+  resolve: (token: string | null, owner: string, id: string, decision: Decision) => void;
+  interrupt: (token: string | null, owner: string) => Promise<void>;
+  handle: (token: string | null, owner: string, body: unknown) => Promise<unknown>;
+  end: (token: string | null, owner: string) => Promise<{ unsubscribed: boolean; reason?: string }>;
 };
 
-// App-owned authorization policy in front of the native operations. Codex App Server itself does
-// not enforce tool visibility, tool existence, resource allow-listing, or thread ownership.
-export const MAX_SESSIONS = 8;
+export type GatewayOptions = {
+  maxSessions?: number;
+  ttlMs?: number;
+  approvalTimeoutMs?: number;
+  turnTimeoutMs?: number;
+};
 
-export const createMcpAppsGateway = (rpc: RpcClient, cwd: string): McpAppsGateway => {
-  const sessions = new Map<string, string>();
-  const thread = (token: string | null) => {
-    const id = token ? sessions.get(token) : undefined;
-    if (!id) throw new Denied("unknown session", 403);
-    return id;
+export const MAX_SESSIONS = 8;
+export const SESSION_TTL_MS = 15 * 60_000;
+export const APPROVAL_TIMEOUT_MS = 60_000;
+
+type Session = {
+  threadId: string;
+  owner: string;
+  expires: number;
+  approvals: Approvals;
+  turn?: Turn;
+};
+
+// App-owned authorization in front of the native operations. Codex App Server itself does not enforce
+// tool visibility, tool existence, resource allow-listing, thread ownership or app-call approval.
+// A session = opaque random token <-> one Codex thread <-> the browser origin that created it.
+export const createMcpAppsGateway = (
+  rpc: RpcClient,
+  cwd: string,
+  options: GatewayOptions = {},
+): McpAppsGateway => {
+  const maxSessions = options.maxSessions ?? MAX_SESSIONS;
+  const ttl = options.ttlMs ?? SESSION_TTL_MS;
+  const sessions = new Map<string, Session>();
+  const warn = (what: string, error: unknown) =>
+    console.warn(
+      `codex gateway ${what} failed: ${error instanceof Error ? error.message : "unknown"}`,
+    );
+
+  const release = async (token: string, session: Session) => {
+    sessions.delete(token);
+    session.approvals.denyAll("session-ended");
+    await session.turn?.release().catch((error: unknown) => warn("turn/interrupt", error));
+    return rpc.request("thread/unsubscribe", { threadId: session.threadId });
   };
+  const sweep = () => {
+    for (const [token, session] of sessions)
+      if (session.expires <= Date.now())
+        void release(token, session).catch((error: unknown) => warn("expiry cleanup", error));
+  };
+  const live = (token: string | null, owner: string) => {
+    sweep();
+    const session = token ? sessions.get(token) : undefined;
+    // one message for unknown, expired, ended and foreign-origin sessions: no oracle
+    if (!token || !session || session.owner !== owner) throw new Denied("unknown session", 403);
+    return { token, session };
+  };
+  const open = async (owner: string) => {
+    sweep();
+    if (sessions.size >= maxSessions) throw new Denied("too many sessions", 429);
+    const threadId = ThreadStarted.parse(await rpc.request("thread/start", { cwd })).thread.id;
+    const token = randomUUID();
+    const session: Session = {
+      threadId,
+      owner,
+      expires: Date.now() + ttl,
+      approvals: createApprovals(options.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS),
+    };
+    sessions.set(token, session);
+    return { token, session };
+  };
+  const byThread = (threadId: unknown) =>
+    [...sessions.values()].find((session) => session.threadId === threadId);
+
+  rpc.subscribe((method, params) => {
+    if (method === DISCONNECTED) return sessions.forEach((s) => s.turn?.notify(method, params));
+    const threadId = (params as { threadId?: unknown } | undefined)?.threadId;
+    byThread(threadId)?.turn?.notify(method, params);
+  });
+  rpc.setServerRequestHandler((method, params) => {
+    const session = byThread((params as { threadId?: unknown } | undefined)?.threadId);
+    if (method !== "mcpServer/elicitation/request" || !session?.turn)
+      throw new Error("unsupported request");
+    return session.turn.elicit(params);
+  });
+
   const tools = async (threadId: string, server: string) => {
     const status = StatusList.parse(await rpc.request("mcpServerStatus/list", { threadId }));
     const found = status.data.find((entry) => entry.name === server);
     if (!found) throw new Denied("unknown server", 403);
     return Object.values(found.tools);
   };
+  const outcomeUnknown = (error: unknown): never => {
+    if (error instanceof Denied) throw error;
+    throw new Denied(error instanceof Error ? error.message : "outcome unknown", 502);
+  };
   const callTool = async (threadId: string, server: string, tool: string, args: unknown) =>
     ToolResult.parse(
-      await rpc.request("mcpServer/tool/call", { threadId, server, tool, arguments: args ?? {} }),
+      await rpc
+        .request("mcpServer/tool/call", {
+          threadId,
+          server,
+          tool,
+          arguments: args ?? {},
+        })
+        .catch(outcomeUnknown),
     );
   const readUi = async (threadId: string, server: string, uri: string) => {
     const declared = (await tools(threadId, server)).some(
@@ -153,172 +149,128 @@ export const createMcpAppsGateway = (rpc: RpcClient, cwd: string): McpAppsGatewa
     );
     if (!uri.startsWith("ui://") || !declared) throw new Denied("resource not declared", 403);
     const read = ReadResult.parse(
-      await rpc.request("mcpServer/resource/read", { threadId, server, uri }),
+      await rpc.request("mcpServer/resource/read", { threadId, server, uri }).catch(outcomeUnknown),
     );
     const content = read.contents.find((item) => item.uri === uri);
     if (content?.mimeType !== APP_MIME || !content.text) throw new Denied("not an MCP App", 403);
     return { content, uri, html: content.text };
   };
 
-  // Notification/approval handlers are per-client, so real turns are serialized.
-  let turnQueue: Promise<unknown> = Promise.resolve();
-  const runTurnNow: McpAppsGateway["runTurn"] = async (prompt, decision, model) => {
-    if (sessions.size >= MAX_SESSIONS) throw new Denied("too many sessions", 429);
-    const threadId = ThreadStarted.parse(await rpc.request("thread/start", { cwd })).thread.id;
-    const approvals: TurnOutcome["approvals"] = [];
-    let item: z.infer<typeof McpToolCallItem> | undefined;
-    const completed = Promise.withResolvers<z.infer<typeof TurnCompleted>["turn"]>();
-    const stop = rpc.subscribe((method, params) => {
-      if (method === "item/completed") {
-        const note = ItemNotification.safeParse(params);
-        const call = note.success ? McpToolCallItem.safeParse(note.data.item) : undefined;
-        if (note.success && note.data.threadId === threadId && call?.success) item = call.data;
-      }
-      const done = method === "turn/completed" ? TurnCompleted.safeParse(params) : undefined;
-      if (done?.success && done.data.threadId === threadId) completed.resolve(done.data.turn);
-    });
-    rpc.setServerRequestHandler((method, params) => {
-      const ask =
-        method === "mcpServer/elicitation/request" ? Elicitation.safeParse(params) : undefined;
-      if (!ask?.success || ask.data.threadId !== threadId) throw new Error("unsupported request");
-      const allowed =
-        ask.data.serverName === "fixture" && ask.data._meta?.tool_name === "show_counter";
-      const action = allowed ? decision : "decline";
-      approvals.push({
-        kind: ask.data._meta?.codex_approval_kind,
-        tool: ask.data._meta?.tool_name,
-        decision: action,
-      });
-      return { action, content: null, _meta: null };
-    });
-    const timer = setTimeout(
-      () => completed.reject(new Error("turn timed out; outcome unknown")),
-      90_000,
-    );
-    let turnId: string | undefined;
-    let finished = false;
-    let kept = false;
-    try {
-      const started = TurnStarted.parse(
-        await rpc.request("turn/start", {
-          threadId,
-          ...(model ? { model } : {}),
-          input: [{ type: "text", text: prompt, text_elements: [] }],
-        }),
+  const checkPending = (session: Session) => {
+    if (session.approvals.list().length >= MAX_PENDING_APPROVALS)
+      throw new Denied("too many pending approvals", 429);
+  };
+  const handle: McpAppsGateway["handle"] = async (token, owner, body) => {
+    const { session } = live(token, owner);
+    const parsed = HostRequest.safeParse(body);
+    if (!parsed.success) throw new Denied("unsupported method", 400);
+    const request = parsed.data;
+    const server = request.params.serverId;
+    if (request.method === "tools/call") {
+      if (JSON.stringify(request.params.arguments ?? {}).length > MAX_ARGUMENT_BYTES)
+        throw new Denied("arguments too large", 413);
+      checkPending(session);
+      const found = (await tools(session.threadId, server)).find(
+        (tool) => tool.name === request.params.name,
       );
-      turnId = started.turn.id;
-      const turn = await completed.promise;
-      finished = true;
-      const uri = item?.mcpAppUi?.resourceUri ?? item?.mcpAppResourceUri ?? undefined;
-      const outcome: TurnOutcome = {
-        turnStatus: turn.status,
-        toolStatus: item?.status,
-        toolError: item?.error?.message,
-        approvals,
-        uriSource: item?.mcpAppUi
-          ? "mcpAppUi"
-          : item?.mcpAppResourceUri
-            ? "mcpAppResourceUri"
-            : undefined,
-      };
-      if (!item || item.status !== "completed" || !item.result || !uri) return { outcome };
-      const token = randomUUID();
-      sessions.set(token, threadId);
-      kept = true;
-      return {
-        outcome,
-        start: {
-          token,
-          part: {
-            toolCallId: item.id,
-            toolName: item.tool,
-            serverId: item.server,
-            resourceUri: uri,
-            text: JSON.stringify(item.result.content),
-            output: item.result,
-          },
-        },
-      };
-    } finally {
-      clearTimeout(timer);
-      stop();
-      rpc.setServerRequestHandler(undefined);
-      // best effort: no model keeps running and no thread leaks unless a session owns it
-      const cleanup: [string, unknown][] = [];
-      if (!finished && turnId) cleanup.push(["turn/interrupt", { threadId, turnId }]);
-      if (!kept) cleanup.push(["thread/unsubscribe", { threadId }]);
-      for (const [method, params] of cleanup)
-        await rpc.request(method, params).catch((error: unknown) => {
-          console.warn(
-            `spike cleanup ${method} failed: ${error instanceof Error ? error.message : "unknown"}`,
-          );
-        });
+      const visibility = found?._meta?.ui?.visibility ?? ["model", "app"];
+      if (!found || !visibility.includes("app")) throw new Denied("tool not callable by apps", 403);
+      live(token, owner); // the session may have ended while descriptors loaded
+      checkPending(session); // re-check: concurrent calls all pass the first check while descriptors load
+      // Codex does not ask for app-initiated calls: the user must, or the call is denied.
+      const answer = await session.approvals.ask({
+        kind: "app-tool-call",
+        prompt: `Allow this app to run tool "${found.name}" on server "${server}"?`,
+        server,
+        tool: found.name,
+        arguments: request.params.arguments,
+      });
+      if (answer.decision !== "accept") throw new Denied(`tool call denied (${answer.by})`, 403);
+      live(token, owner);
+      return capped(
+        await callTool(session.threadId, server, request.params.name, request.params.arguments),
+        MAX_RESPONSE_BYTES,
+      );
     }
-  };
-
-  const runTurn: McpAppsGateway["runTurn"] = (prompt, decision, model) => {
-    const run = turnQueue.then(() => runTurnNow(prompt, decision, model));
-    turnQueue = run.catch(() => undefined);
-    return run;
-  };
-
-  return {
-    runTurn,
-    start: async (server, tool) => {
-      if (sessions.size >= MAX_SESSIONS) throw new Denied("too many sessions", 429);
-      const started = ThreadStarted.parse(await rpc.request("thread/start", { cwd }));
-      const threadId = started.thread.id;
-      const descriptor = (await tools(threadId, server)).find((item) => item.name === tool);
-      const resourceUri = descriptor?._meta?.ui?.resourceUri;
-      if (!resourceUri) throw new Denied("tool has no MCP App", 400);
-      const result = await callTool(threadId, server, tool, {});
-      const token = randomUUID();
-      sessions.set(token, threadId);
-      return {
-        token,
-        part: {
-          toolCallId: randomUUID(),
-          toolName: tool,
-          serverId: server,
-          resourceUri,
-          text: JSON.stringify(result.content),
-          output: { content: result.content, structuredContent: result.structuredContent },
-        },
-      };
-    },
-    handle: async (token, body) => {
-      const threadId = thread(token);
-      const parsed = HostRequest.safeParse(body);
-      if (!parsed.success) throw new Denied("unsupported method", 400);
-      const request = parsed.data;
-      const server = request.params.serverId;
-      if (request.method === "tools/call") {
-        const allowed = (await tools(threadId, server)).find(
-          (tool) => tool.name === request.params.name,
-        );
-        const visibility = allowed?._meta?.ui?.visibility ?? ["model", "app"];
-        if (!allowed || !visibility.includes("app"))
-          throw new Denied("tool not callable by apps", 403);
-        return callTool(threadId, server, request.params.name, request.params.arguments);
-      }
-      const resource = await readUi(threadId, server, request.params.uri);
-      if (request.method === "resources/read") return { contents: [resource.content] };
-      const ui = resource.content._meta?.ui ?? {};
-      return {
+    const resource = await readUi(session.threadId, server, request.params.uri);
+    if (request.method === "resources/read")
+      return capped({ contents: [resource.content] }, MAX_RESPONSE_BYTES);
+    return capped(
+      {
         uri: resource.uri,
         mimeType: APP_MIME,
         html: resource.html,
-        meta: { csp: ui.csp, permissions: ui.permissions, prefersBorder: ui.prefersBorder },
+        meta: sanitizeUiMeta(resource.content._meta?.ui ?? {}),
+      },
+      MAX_RESPONSE_BYTES,
+    );
+  };
+
+  return {
+    start: async (owner, server, tool) => {
+      const { token, session } = await open(owner);
+      try {
+        const descriptor = (await tools(session.threadId, server)).find(
+          (item) => item.name === tool,
+        );
+        const resourceUri = descriptor?._meta?.ui?.resourceUri;
+        if (!resourceUri) throw new Denied("tool has no MCP App", 400);
+        const result = await callTool(session.threadId, server, tool, {});
+        return {
+          token,
+          part: {
+            toolCallId: randomUUID(),
+            toolName: tool,
+            serverId: server,
+            resourceUri,
+            text: JSON.stringify(result.content),
+            output: {
+              content: result.content,
+              structuredContent: result.structuredContent,
+            },
+          },
+        };
+      } catch (error) {
+        await release(token, session).catch((cause: unknown) => warn("cleanup", cause));
+        throw error;
+      }
+    },
+    beginTurn: async (owner, prompt, model) => {
+      const { token, session } = await open(owner);
+      session.turn = createTurn(
+        rpc,
+        session.threadId,
+        session.approvals,
+        prompt,
+        model,
+        options.turnTimeoutMs,
+      );
+      return { token };
+    },
+    poll: (token, owner) => {
+      const { session } = live(token, owner);
+      return {
+        approvals: session.approvals.list(),
+        turn: session.turn?.state(),
       };
     },
-    end: async (token) => {
-      const threadId = thread(token);
-      if (token) sessions.delete(token);
+    resolve: (token, owner, id, decision) =>
+      live(token, owner).session.approvals.resolve(id, decision),
+    interrupt: async (token, owner) => {
+      const { session } = live(token, owner);
+      await session.turn?.interrupt().catch(outcomeUnknown);
+    },
+    handle,
+    end: async (token, owner) => {
+      const { token: id, session } = live(token, owner);
       try {
-        await rpc.request("thread/unsubscribe", { threadId });
+        await release(id, session);
       } catch (error) {
         // token is already invalid; the thread may stay subscribed in Codex
-        return { unsubscribed: false, reason: error instanceof Error ? error.message : "unknown" };
+        return {
+          unsubscribed: false,
+          reason: error instanceof Error ? error.message : "unknown",
+        };
       }
       return { unsubscribed: true };
     },

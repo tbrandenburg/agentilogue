@@ -4,6 +4,7 @@ import { z } from "zod";
 import { isTrustedLocalRequest } from "@/lib/agent/http-handlers";
 import { spawnCodexAppServer } from "./client";
 import { Denied, createMcpAppsGateway, type McpAppsGateway } from "./gateway";
+import { MAX_REQUEST_BYTES } from "./policy";
 
 export const SPIKE_FLAG = "AGENTILOGUE_SPIKE_CODEX_MCP_APPS";
 export const REAL_TURN = "AGENTILOGUE_SPIKE_CODEX_REAL_TURN";
@@ -14,13 +15,43 @@ const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
 const Start = z.object({ method: z.literal("spike/start") });
-const Turn = z.object({ method: z.literal("spike/turn"), decision: z.enum(["accept", "decline"]) });
+const Turn = z.object({ method: z.literal("spike/turn") });
+const Poll = z.object({ method: z.literal("session/poll") });
+const Interrupt = z.object({ method: z.literal("session/interrupt") });
+const Resolve = z.object({
+  method: z.literal("approval/resolve"),
+  id: z.string(),
+  decision: z.enum(["accept", "decline"]),
+});
+const End = z.object({ method: z.literal("spike/end") });
 const TURN_PROMPT =
   "Call the show_counter tool from the fixture MCP server once, then reply with the word done.";
-const End = z.object({ method: z.literal("spike/end") });
 const FIXTURE_SERVER = "fixture";
 const FIXTURE_TOOL = "show_counter";
 
+const originOf = (request: Request) => {
+  try {
+    return new URL(request.headers.get("origin") ?? request.headers.get("referer") ?? "").origin;
+  } catch {
+    throw new Denied("forbidden", 403);
+  }
+};
+
+const readBody = async (request: Request): Promise<unknown> => {
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (declared > MAX_REQUEST_BYTES) throw new Denied("request too large", 413);
+  const text = await request.text();
+  if (text.length > MAX_REQUEST_BYTES) throw new Denied("request too large", 413);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Denied("invalid json", 400);
+  }
+};
+
+// The browser identity is the (token, origin) pair: the origin guard is the existing
+// isTrustedLocalRequest (trusted-local only, no caller authentication), and a session only answers
+// the origin that created it.
 export const createSpikeHandler =
   (gateway: () => Promise<McpAppsGateway>, enabled: () => boolean = spikeEnabled) =>
   async (request: Request): Promise<Response> => {
@@ -28,16 +59,27 @@ export const createSpikeHandler =
     if (!isTrustedLocalRequest(request, true)) return json({ error: "forbidden" }, 403);
     const token = request.headers.get("x-spike-session");
     try {
-      const body: unknown = await request.json();
+      const owner = originOf(request);
+      const body = await readBody(request);
       const turn = Turn.safeParse(body);
       if (turn.success && !process.env[REAL_TURN]) return json({ error: "not found" }, 404);
       const api = await gateway();
-      if (Start.safeParse(body).success) return json(await api.start(FIXTURE_SERVER, FIXTURE_TOOL));
-      if (turn.success) {
-        return json(await api.runTurn(TURN_PROMPT, turn.data.decision, process.env[MODEL]));
+      if (Start.safeParse(body).success)
+        return json(await api.start(owner, FIXTURE_SERVER, FIXTURE_TOOL));
+      if (turn.success) return json(await api.beginTurn(owner, TURN_PROMPT, process.env[MODEL]));
+      if (Poll.safeParse(body).success) return json(api.poll(token, owner));
+      const resolve = Resolve.safeParse(body);
+      if (resolve.success) {
+        api.resolve(token, owner, resolve.data.id, resolve.data.decision);
+        return json({ resolved: true });
       }
-      if (End.safeParse(body).success) return json({ ended: true, ...(await api.end(token)) });
-      return json(await api.handle(token, body));
+      if (Interrupt.safeParse(body).success) {
+        await api.interrupt(token, owner);
+        return json({ interrupted: true });
+      }
+      if (End.safeParse(body).success)
+        return json({ ended: true, ...(await api.end(token, owner)) });
+      return json(await api.handle(token, owner, body));
     } catch (error) {
       if (error instanceof Denied) return json({ error: error.message }, error.status);
       return json({ error: "spike request failed" }, 502);

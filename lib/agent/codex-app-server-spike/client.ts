@@ -4,6 +4,8 @@ import { createInterface } from "node:readline";
 export type RpcClient = {
   request: (method: string, params: unknown) => Promise<unknown>;
   close: () => void;
+  /** Child pid; the app-server stays in the caller's process group so a group stop reaches it. */
+  pid: number | undefined;
   /** Methods of server-initiated requests (e.g. approvals) that were answered with an error. */
   rejectedServerRequests: string[];
   /** Observe notifications; returns unsubscribe. */
@@ -12,7 +14,10 @@ export type RpcClient = {
   setServerRequestHandler: (handler: ServerRequestHandler | undefined) => void;
 };
 
-type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
+type Pending = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+};
 
 const parseLine = (line: string): unknown => {
   try {
@@ -25,7 +30,7 @@ const parseLine = (line: string): unknown => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-export type ServerRequestHandler = (method: string, params: unknown) => unknown;
+export type ServerRequestHandler = (method: string, params: unknown) => unknown | Promise<unknown>;
 
 export type CodexAppServerOptions = {
   executable?: string;
@@ -36,8 +41,8 @@ export type CodexAppServerOptions = {
   homeDir?: string;
 };
 
-const ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "TMPDIR"] as const;
-const minimalEnv = (codexHome: string, homeDir?: string): NodeJS.ProcessEnv => ({
+export const ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "TMPDIR"] as const;
+export const minimalEnv = (codexHome: string, homeDir?: string): NodeJS.ProcessEnv => ({
   ...Object.fromEntries(
     ENV_ALLOWLIST.flatMap((key) => {
       const value = process.env[key];
@@ -62,6 +67,7 @@ export const spawnCodexAppServer = async (options: CodexAppServerOptions): Promi
   let next = 0;
   let closed = false;
   const failAll = (reason: string) => {
+    if (!closed) for (const listener of listeners) listener("app-server/disconnected", {});
     closed = true;
     for (const entry of pending.values()) entry.reject(new Error(reason));
     pending.clear();
@@ -75,18 +81,23 @@ export const spawnCodexAppServer = async (options: CodexAppServerOptions): Promi
     const message = parseLine(line);
     if (!isRecord(message)) return;
     if (message.id !== undefined && typeof message.method === "string") {
-      try {
+      const { id, method } = message;
+      const reply = (body: object) => child.stdin.write(`${JSON.stringify({ id, ...body })}\n`);
+      void new Promise((resolve) => {
         if (!serverHandler) throw new Error("client does not handle requests");
-        child.stdin.write(
-          `${JSON.stringify({ id: message.id, result: serverHandler(message.method, message.params) })}\n`,
-        );
-      } catch (error) {
-        rejectedServerRequests.push(message.method);
-        const text = error instanceof Error ? error.message : "rejected";
-        child.stdin.write(
-          `${JSON.stringify({ id: message.id, error: { code: -32601, message: text } })}\n`,
-        );
-      }
+        resolve(serverHandler(method, message.params));
+      }).then(
+        (result) => reply({ result }),
+        (error: unknown) => {
+          rejectedServerRequests.push(method);
+          reply({
+            error: {
+              code: -32601,
+              message: error instanceof Error ? error.message : "rejected",
+            },
+          });
+        },
+      );
       return;
     }
     if (typeof message.method === "string" && message.id === undefined) {
@@ -121,6 +132,7 @@ export const spawnCodexAppServer = async (options: CodexAppServerOptions): Promi
   child.stdin.write(`${JSON.stringify({ method: "initialized" })}\n`);
   return {
     request,
+    pid: child.pid,
     rejectedServerRequests,
     subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
     setServerRequestHandler: (handler) => {

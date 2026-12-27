@@ -30,7 +30,7 @@ Caveat: dev-generated route types in `.next/dev/types` can reference spike files
 | `lib/agent/codex-app-server-spike/fixture-server.ts` (fixture)                                                        |      94 |
 | tests: `gateway.test.ts` 186, `gateway.auth.test.ts` 204, `http.test.ts` 59, `tests/e2e/codex-mcp-apps-spike.mjs` 202 |     651 |
 
-This exceeds the repo's ~300 net LOC challenge. The gateway (policy, validation, real-turn projection and cleanup) is the largest file; the share attributable to authorization policy was not measured separately. The widget side is stock: `Tools({ mcpApp: McpAppRenderer({ host: McpAppsRemoteHost({ url, headers }) }) })`. No custom iframe, no copied sources, no parallel MCP client (Codex owns the MCP connection; the gateway only calls `mcpServerStatus/list`, `mcpServer/resource/read`, `mcpServer/tool/call`, `thread/start`, `turn/start`, `thread/unsubscribe`).
+These are the #143 spike numbers; after #147 the handwritten source is 1,188 lines (ADR 0003 lists the files). This exceeds the repo's ~300 net LOC challenge. The gateway (policy, validation, real-turn projection and cleanup) is the largest file; the share attributable to authorization policy was not measured separately. The widget side is stock: `Tools({ mcpApp: McpAppRenderer({ host: McpAppsRemoteHost({ url, headers }) }) })`. No custom iframe, no copied sources, no parallel MCP client (Codex owns the MCP connection; the gateway only calls `mcpServerStatus/list`, `mcpServer/resource/read`, `mcpServer/tool/call`, `thread/start`, `turn/start`, `thread/unsubscribe`).
 
 ## Reproduce
 
@@ -173,3 +173,23 @@ GO to design a production lane; do not ship this spike. Follow-up #147: decide (
 | secret scan of modified/untracked files and `.playwright-mcp` (`sk-`, `OPENAI_API_KEY`, `access_token`, `refresh_token`, `id_token`)                           | no hits                                                                                                                                                                |
 
 After the runs: no `/tmp/opencode/codex-spike-auth-*` dirs and no spike `next`, `codex app-server` or fixture processes remained.
+
+## Issue #147 boundary proof
+
+Decision (Proposed): [ADR 0003](../decisions/0003-codex-native-mcp-apps-boundary.md). The spike module was evolved in place (still flag-gated, still absent from the production route table). It now resolves the security-relevant limitations above: sessions are bound to token + origin with a 15 min TTL and cap of 8; body/argument/response size limits; CSP validated and permissions dropped; app-initiated calls and model-initiated elicitations become user-resolved pending approvals (`session/poll`, `approval/resolve`) instead of being auto-answered; interrupted, disconnected and timed-out turns end with `... - outcome unknown`. Limitations 3 (approval auto-answer) and 6 (size limits, CSP validation) are closed; 1 (identity) is closed to the trusted-local level only.
+
+Sessions have a fixed 15 min TTL from creation (activity does not extend it). `end` invalidates the token before calling `thread/unsubscribe`; if that call fails the response is `unsubscribed: false` with the reason and the token stays dead. Teardown waits for the app-server and dev-server process groups to exit (SIGKILL after a grace period) before the credential directory is removed.
+
+Opt-in commands (costs tokens; the credential file is copied once, never read):
+
+```bash
+bun test lib/agent/codex-app-server-spike   # real codex binary, no credentials; credentialed file prints SKIP
+AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1 AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE=$HOME/.codex/auth.json \
+  bun test lib/agent/codex-app-server-spike/gateway.auth.test.ts --timeout 150000   # 5/5: elicitation waits for user, decline, ownership, interrupt, disconnect
+AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1 AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE=$HOME/.codex/auth.json \
+  node tests/e2e/codex-mcp-apps-spike.mjs   # servers on free ports in 8140-8199
+```
+
+Adversarial coverage (all real `codex app-server`, no mocks unless noted): foreign thread id injected in a host request (400), foreign origin / forged / ended / expired token (403), replayed or foreign approval id (409), model-only/unknown tool (403, no approval raised), oversized request (413, also over HTTP in the e2e), oversized arguments (413), disconnect after approval (502 `outcome unknown`), CSP injection (unit), session cap (429), TTL expiry unsubscribes. `turn.test.ts` drives the interrupt/disconnect/timeout state machine with hand-fed notifications (a test double); the same outcomes are asserted against a real model turn in the credentialed test. `credential-home.test.ts` proves 0700/0600 modes, removal on SIGTERM and SIGINT (real subprocess), the env allow-list, and that the source file is untouched.
+
+Residual limits: origin binding is not caller authentication (another local process can forge `Origin`); rich elicitation forms are answered without content; approval UI in the demo is plain buttons (stock assistant-ui approval primitives are #148); a single shared `codex app-server` child serves all sessions; `mcpAppUi`/`appContext` remain unobserved with a stdio fixture.

@@ -1,28 +1,34 @@
-// Real-browser proof for the disabled-by-default Codex App Server MCP Apps spike (issue #143).
+// Real-browser proof for the disabled-by-default Codex App Server MCP Apps spike (issues #143, #147).
 // Leg 1 (flag on, next dev): inline render + app tool call. Leg 3 (flag unset, next build + next start): the
 // spike routes are absent from the build and return 404.
 // Starts its own servers on free ports and a real `codex app-server`; needs no model auth.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
 import { createServer } from "node:net";
-import { openSync } from "node:fs";
+import { openSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { stopAndWait } from "../../lib/agent/codex-app-server-spike/process-stop.ts";
 import { createCredentialHome } from "../../lib/agent/codex-app-server-spike/credential-home.ts";
 
 const FLAG = "AGENTILOGUE_SPIKE_CODEX_MCP_APPS";
+await mkdir("/tmp/opencode", { recursive: true });
 const logDir = await mkdtemp("/tmp/opencode/codex-spike-e2e-");
 console.log(`server logs: ${logDir}`);
 
+// 8020 is the maintainer's live dev server; scan a dedicated range instead of asking the OS.
 const findPort = async () => {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = server.address().port;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
+  for (let port = 8140; port < 8200; port += 1) {
+    const server = createServer();
+    const free = await new Promise((resolve) => {
+      server.once("error", () => resolve(false));
+      server.listen(port, "127.0.0.1", () => resolve(true));
+    });
+    await new Promise((resolve) => server.close(resolve));
+    if (free) return port;
+  }
+  throw new Error("no free port in 8140-8199");
 };
 
 const startServer = async (name, script, flagOn, extraEnv = {}) => {
@@ -43,12 +49,10 @@ const startServer = async (name, script, flagOn, extraEnv = {}) => {
     detached: true,
   });
   const base = `http://127.0.0.1:${port}`;
+  // waits until every process in the group (next workers included) is gone; SIGKILL after the grace
   const stop = () => {
-    try {
-      process.kill(-child.pid, "SIGTERM");
-    } catch (error) {
-      if (error.code !== "ESRCH") throw error;
-    }
+    const left = stopAndWait([{ pid: child.pid, group: true }]);
+    if (left.length) console.error(`${name}: process group ${child.pid} survived SIGKILL`);
   };
   for (let i = 0; i < 120; i += 1) {
     if (
@@ -74,6 +78,8 @@ const post = (base, body) =>
 const stops = [];
 const stopAll = () => stops.forEach((stop) => stop());
 process.on("exit", stopAll);
+// Server logs are kept only when something failed.
+process.on("exit", (code) => code === 0 && rmSync(logDir, { recursive: true, force: true }));
 for (const [signal, code] of [
   ["SIGINT", 130],
   ["SIGTERM", 143],
@@ -96,20 +102,76 @@ const positiveLeg = async () => {
     const out = page.frameLocator("iframe").first().locator("#out");
     const frame = page.frameLocator("iframe").first();
     await out.getByText('result:{"count":0,"tool":"show_counter"}').waitFor({ timeout: 90_000 });
+    // app-initiated call: nothing runs until the user answers; Deny is an explicit denial
     await frame.locator("#inc").click();
+    const approval = page.getByTestId("approval");
+    await approval.getByText('Allow this app to run tool "increment"').waitFor({ timeout: 30_000 });
+    await approval.getByRole("button", { name: "Deny" }).click();
+    await out.getByText("inc:").waitFor({ timeout: 30_000 });
+    assert.ok(!(await out.textContent()).includes('"count":1'), "denied call must not run");
+    await approval.waitFor({ state: "detached", timeout: 10_000 }); // else Approve can hit the stale card
+    await frame.locator("#inc").click();
+    await approval.getByRole("button", { name: "Approve" }).click();
     await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
+    await approval.waitFor({ state: "detached", timeout: 10_000 });
     await frame.locator("#secret").click();
     await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
-    await page.screenshot({ path: `${shots}/issue-143-codex-mcp-app.png` });
+    assert.equal(await approval.count(), 0, "invisible tool raises no approval");
+    await page.screenshot({ path: `${shots}/issue-147-codex-mcp-app.png` });
     const methods = requests.map((body) => JSON.parse(body).method);
-    // dev StrictMode may start/load twice
     assert.ok(methods.includes("mcp-apps/read-resource"));
-    assert.equal(methods.filter((m) => m === "tools/call").length, 2);
+    assert.equal(methods.filter((m) => m === "tools/call").length, 3);
+    assert.ok(methods.includes("approval/resolve"));
     assert.deepEqual(
-      methods.filter((m) => !["spike/start", "mcp-apps/read-resource", "tools/call"].includes(m)),
+      methods.filter(
+        (m) =>
+          ![
+            "spike/start",
+            "spike/end",
+            "session/poll",
+            "approval/resolve",
+            "mcp-apps/read-resource",
+            "tools/call",
+          ].includes(m),
+      ),
       [],
     );
     assert.equal(await page.getByTestId("tool-part").count(), 1);
+    // adversarial, with a real token: foreign origin, oversized body, replayed approval, ended session
+    const mint = await (await post(dev.base, { method: "spike/start" })).json();
+    const withToken = (base, body, headers = {}) =>
+      fetch(`${base}/api/spikes/codex-mcp-apps`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: base,
+          "x-spike-session": mint.token,
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      });
+    assert.equal(
+      (await withToken(dev.base, { method: "session/poll" }, { origin: "http://evil.example" }))
+        .status,
+      403,
+    );
+    assert.equal(
+      (
+        await withToken(dev.base, {
+          method: "tools/call",
+          pad: "x".repeat(70_000),
+        })
+      ).status,
+      413,
+    );
+    const gone = await withToken(dev.base, {
+      method: "approval/resolve",
+      id: "replayed",
+      decision: "accept",
+    });
+    assert.equal(gone.status, 409);
+    await withToken(dev.base, { method: "spike/end" });
+    assert.equal((await withToken(dev.base, { method: "session/poll" })).status, 403);
     const noToken = await post(dev.base, {
       method: "tools/call",
       params: { name: "increment", serverId: "fixture" },
@@ -157,15 +219,26 @@ const authLeg = async () => {
     await page.goto(`${dev.base}/spikes/codex-mcp-apps?mode=turn`);
     const frame = page.frameLocator("iframe").first();
     const out = frame.locator("#out");
+    const approvalCard = page.getByTestId("approval");
+    // Codex's own approval for the model's call must reach the user, not be auto-answered
+    await approvalCard.getByText("fixture").waitFor({ timeout: 120_000 });
+    await approvalCard.getByRole("button", { name: "Approve" }).click();
     await out.getByText('result:{"count":0,"tool":"show_counter"}').waitFor({ timeout: 120_000 });
     await frame.locator("#inc").click();
+    await approvalCard
+      .getByText('Allow this app to run tool "increment"')
+      .waitFor({ timeout: 30_000 });
+    await approvalCard.getByRole("button", { name: "Approve" }).click();
     await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
+    await approvalCard.waitFor({ state: "detached", timeout: 10_000 });
     await frame.locator("#secret").click();
     await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
     await mkdir(".playwright-mcp", { recursive: true });
-    await page.screenshot({ path: ".playwright-mcp/issue-143-codex-real-turn.png" });
+    await page.screenshot({
+      path: ".playwright-mcp/issue-147-codex-real-turn.png",
+    });
     assert.ok(methods.includes("spike/turn") && !methods.includes("spike/start"));
-    assert.equal(methods.filter((m) => m === "tools/call").length, 2);
+    assert.equal(methods.filter((m) => m === "approval/resolve").length, 2);
     console.log("PASS real-model leg", methods.join(","));
   } finally {
     await browser?.close();
