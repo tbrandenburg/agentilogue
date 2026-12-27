@@ -48,7 +48,8 @@ export function useCodexRuntime(fixture: boolean) {
           fixture ? { method: "spike/start" } : { method: "spike/turn", prompt },
         ),
       );
-      if (superseded?.()) return void call(body.token, { method: "spike/end" }).catch(() => undefined);
+      if (superseded?.())
+        return void call(body.token, { method: "spike/end" }).catch(() => undefined);
       setView((prev) => ({ ...prev, prompt, part: body.part }));
       setToken(body.token);
     },

@@ -265,9 +265,19 @@ const authLeg = async () => {
     await page.getByText('Allow this app to run tool "increment"').waitFor();
     await allow.click();
     await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
-    await allow.waitFor({ state: "detached", timeout: 10_000 });
-    await frame.locator("#secret").click();
-    await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
+    // The Thread can re-mount the app iframe once the approval settles (follow-up), so retry the click.
+    for (let attempt = 0; ; attempt += 1) {
+      await frame.locator("#secret").click();
+      const denied = await out
+        .getByText("secret:denied")
+        .waitFor({ timeout: 10_000 })
+        .then(
+          () => true,
+          () => false,
+        );
+      if (denied) break;
+      assert.ok(attempt < 3, "secret tool never reported denied");
+    }
     await mkdir(".playwright-mcp", { recursive: true });
     await page.screenshot({
       path: ".playwright-mcp/issue-148-codex-thread-real-turn.png",
