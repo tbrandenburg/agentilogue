@@ -1,8 +1,12 @@
 # Issue #143: Codex App Server + assistant-ui MCP Apps
 
-**Verdict: GO for a bounded production-design follow-up; NO-GO for enabling anything in this PR.** A real authenticated Codex model turn now proves the native path end to end: Codex emits an `mcpToolCall` item, the spike projects it to stock assistant-ui `mcp.app` data, and `McpAppRenderer` renders the app inline in Chromium with a working app-initiated tool call. Codex does not provide the authorization the widget host needs (visibility, URI binding, thread ownership, approval for app-initiated calls); all of that is app-owned policy, ~650 handwritten LOC in total.
+**FINAL VERDICT: GO for a bounded production-design follow-up; NO-GO for shipping the spike itself.** A real authenticated Codex model turn proves the native path end to end: Codex emits an `mcpToolCall` item, the spike projects it to stock assistant-ui `mcp.app` data, and `McpAppRenderer` renders the app inline in Chromium with a working app-initiated tool call. Codex does not provide the authorization the widget host needs (visibility, URI binding, thread ownership, approval for app-initiated calls); all of that is app-owned policy that a production design must own. See follow-up #147 (secure native Codex runtime boundary: identity, approvals, interrupted items, credential lifecycle) and #148 (stock assistant-ui integration, depends on #147; includes observing `mcpAppUi`/`appContext` with a plugin- or connector-backed app).
 
-Nothing is enabled by default. The experiment is gated by `AGENTILOGUE_SPIKE_CODEX_MCP_APPS=1` (route and page return 404 otherwise). **The flag is the only gate:** route and page remain in the production bundle (`next build` lists both); the e2e negative leg builds with the flag unset, runs `next start`, and asserts 404 for `GET /spikes/codex-mcp-apps` and `POST /api/spikes/codex-mcp-apps`. The real-model endpoint (`spike/turn`) additionally needs `AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE`. A shipping follow-up must remove the route from the build rather than rely on the flag.
+## How production builds exclude the spike
+
+The spike page and API route are files named `page.spike.tsx` / `route.spike.ts`. `next.config.ts` adds `spike.tsx`/`spike.ts` to `pageExtensions` **only when `AGENTILOGUE_SPIKE_CODEX_MCP_APPS=1` is set at dev/build time** (Next's `pageExtensions` option, see `node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/pageExtensions.md`). Without the variable the config is unchanged and the files are not discovered, so they are absent from the route table, not merely gated. Verified: `make build` without the variable lists exactly `/`, `/_not-found`, `/api/agent`, `/api/agent-proxy/[...target]`, `/api/chat`, `/api/codex`; the e2e negative leg asserts this and that `next start` returns 404 for `GET /spikes/codex-mcp-apps` and `POST /api/spikes/codex-mcp-apps`. With the variable set, `make build` lists both routes. A runtime check of the same variable stays in the handler as defence in depth, and the real-turn endpoint additionally needs `AGENTILOGUE_SPIKE_CODEX_REAL_TURN=1` plus a caller-prepared `AGENTILOGUE_SPIKE_CODEX_DIR`.
+
+Caveat: dev-generated route types in `.next/dev/types` can reference spike files when a flagged dev server ran, which breaks an unflagged `tsc`/`build` that finds them stale; delete `.next/dev` (the e2e negative leg does this before building).
 
 ## Versions
 
@@ -14,13 +18,17 @@ Nothing is enabled by default. The experiment is gated by `AGENTILOGUE_SPIKE_COD
 
 | File (`wc -l` after `make format`, 2026-12-27)                                                                        |     LOC |
 | --------------------------------------------------------------------------------------------------------------------- | ------: |
-| `lib/agent/codex-app-server-spike/client.ts` (stdio JSON-RPC, notifications, server requests)                         |     128 |
-| `lib/agent/codex-app-server-spike/gateway.ts` (policy, host methods, real-turn projection)                            |     304 |
-| `lib/agent/codex-app-server-spike/http.ts` (flags, origin guard, disposable CODEX_HOME)                               |      79 |
-| `app/api/spikes/codex-mcp-apps/route.ts`, `app/spikes/codex-mcp-apps/{page,demo}.tsx`                                 |     141 |
-| **Handwritten source subtotal**                                                                                       | **652** |
-| `fixture-server.ts` (deterministic stdio MCP App fixture)                                                             |      94 |
-| tests: `gateway.test.ts` 186, `gateway.auth.test.ts` 186, `http.test.ts` 57, `tests/e2e/codex-mcp-apps-spike.mjs` 178 |     607 |
+| `lib/agent/codex-app-server-spike/client.ts`                                                                          |     131 |
+| `lib/agent/codex-app-server-spike/credential-home.ts`                                                                 |      45 |
+| `lib/agent/codex-app-server-spike/gateway.ts`                                                                         |     326 |
+| `lib/agent/codex-app-server-spike/http.ts`                                                                            |      81 |
+| `app/api/spikes/codex-mcp-apps/route.spike.ts`                                                                        |       6 |
+| `app/spikes/codex-mcp-apps/demo.tsx`                                                                                  |     125 |
+| `app/spikes/codex-mcp-apps/page.spike.tsx`                                                                            |      10 |
+| **Handwritten source subtotal**                                                                                       | **724** |
+| `next.config.ts` (conditional `pageExtensions`, in an existing file)                                                  |      +4 |
+| `lib/agent/codex-app-server-spike/fixture-server.ts` (fixture)                                                        |      94 |
+| tests: `gateway.test.ts` 186, `gateway.auth.test.ts` 204, `http.test.ts` 59, `tests/e2e/codex-mcp-apps-spike.mjs` 202 |     651 |
 
 This exceeds the repo's ~300 net LOC challenge. The gateway (policy, validation, real-turn projection and cleanup) is the largest file; the share attributable to authorization policy was not measured separately. The widget side is stock: `Tools({ mcpApp: McpAppRenderer({ host: McpAppsRemoteHost({ url, headers }) }) })`. No custom iframe, no copied sources, no parallel MCP client (Codex owns the MCP connection; the gateway only calls `mcpServerStatus/list`, `mcpServer/resource/read`, `mcpServer/tool/call`, `thread/start`, `turn/start`, `thread/unsubscribe`).
 
@@ -28,17 +36,15 @@ This exceeds the repo's ~300 net LOC challenge. The gateway (policy, validation,
 
 ```bash
 bun install --frozen-lockfile
-bun test lib/agent/codex-app-server-spike   # needs `codex` binary, no credentials; auth tests print SKIP
-node tests/e2e/codex-mcp-apps-spike.mjs     # leg 1 flag-on dev + Chromium; leg 3 flag-unset next build + start => 404 (rebuilds .next)
+bun test lib/agent/codex-app-server-spike   # needs the `codex` binary, no credentials; auth tests print SKIP
+node tests/e2e/codex-mcp-apps-spike.mjs     # leg 1 flag-on dev + Chromium; leg 3 flag-unset build (no spike routes) + next start => 404
 
-# opt-in, real model turns (costs tokens; credential file is copied, never read, into a 0700 disposable CODEX_HOME that is deleted afterwards)
+# opt-in, real model turns (costs tokens; the credential file is copied once, never read)
 AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1 AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE=$HOME/.codex/auth.json \
   bun test lib/agent/codex-app-server-spike/gateway.auth.test.ts
 AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1 AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE=$HOME/.codex/auth.json \
   node tests/e2e/codex-mcp-apps-spike.mjs   # adds leg 2: real turn rendered in Chromium
 ```
-
-Without credentials, `gateway.auth.test.ts` and e2e leg 2 print a SKIP message and do nothing; CI therefore needs no secrets. Also skipped on CI: `gateway.test.ts` (needs the `codex` binary) and the e2e script is never part of `make test`.
 
 ## Verified with a real model turn (2026-12-27, codex-cli 0.180.0, `gpt-5.6-luna`)
 
@@ -133,16 +139,37 @@ Approval evidence: `client.ts` answers any server-initiated request (message wit
 
 ## Recommendation and smallest next step
 
-GO to design a production lane, not to enable this spike. Smallest next step: a design issue deciding (a) per-browser-session identity and thread ownership beyond trusted-local, (b) a user-facing approval path that surfaces `mcpServer/elicitation/request` and also gates app-initiated tool calls (Codex does not), (c) handling of interrupted tool items, and (d) removal of the route from production builds. Until (a)-(d) are agreed, keep the spike off.
+GO to design a production lane; do not ship this spike. Follow-up #147: decide (a) per-browser-session identity and thread ownership beyond trusted-local, (b) a user-facing approval path that surfaces `mcpServer/elicitation/request` and also gates app-initiated tool calls (Codex does not), and (c) handling of interrupted tool items (no `item/completed`). Follow-up #148: integrate through stock assistant-ui, including observing `mcpAppUi`/`appContext` with a plugin- or connector-backed app. The spike stays out of production builds (see above) until #147 is resolved.
 
-## Credential temp-home lifecycle (real-model mode)
+## Credential lifecycle and recovery (real-model mode)
 
-- Opt-in only: `spike/turn` returns 404 (checked before any gateway or app-server is spawned) unless `AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE` is set.
-- With `AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE` the server requires `AGENTILOGUE_SPIKE_CODEX_DIR` (it throws otherwise, so no fixed shared `/tmp` dir ever holds credentials). The caller creates that directory with `mkdtemp` 0700 and deletes it; the server only copies (never reads) the credential file into `home/auth.json` (0600), writes a fresh `config.toml`, and runs the child with `HOME=<dir>` and `CODEX_HOME=<dir>/home`.
-- Server-owned cleanup was tried and dropped: a first version created its own `mkdtemp` root and removed it on child exit, process exit and SIGTERM, but under `next dev` the signal handler did not run when the e2e stopped the server and two temp dirs were left behind (found by the e2e assertion; a check showed no `auth.json` in them; deleted manually). Caller-owned deletion (`finally` in the e2e script and in `gateway.auth.test.ts`, which waits for the killed child and removes the dir with retries) is what is verified.
-- A real turn that times out, fails or is declined sends a best-effort `turn/interrupt` (if unfinished) and `thread/unsubscribe` (unless a session owns the thread); cleanup failures are logged, not swallowed.
-- Test note: the failing-unsubscribe case in `gateway.test.ts` wraps the real client in a small fake that only overrides `thread/unsubscribe`; every other request goes to the real `codex app-server`.
+- **Single owner: the opt-in caller** (`tests/e2e/codex-mcp-apps-spike.mjs` and `gateway.auth.test.ts`) via `lib/agent/codex-app-server-spike/credential-home.ts`. One copy per run: a `mkdtemp` 0700 dir `/tmp/opencode/codex-spike-auth-*` with `home/auth.json` (0600) copied, never read, from the source path. Non-auth legs never get a copy, and the dev server never receives the source path (it only gets `AGENTILOGUE_SPIKE_CODEX_REAL_TURN=1` and the prepared dir, and must not copy anything; it runs the child with `HOME=<dir>`, `CODEX_HOME=<dir>/home`).
+- **Removal** runs on normal exit, SIGINT, SIGTERM, `uncaughtException` and `unhandledRejection`: stop children, wait 1 s, `rmSync` with retries, then throw if the directory still exists (cleanup failure is loud).
+- **Tested for real:** with `AGENTILOGUE_SPIKE_CODEX_HOLD=1` the e2e pauses while holding the copy (dir present, `auth.json` present); `SIGINT` (exit 130, twice) and `SIGTERM` (exit 143) removed the dir and left no processes. The first SIGINT run exposed a bug (the real-turn dev server was not registered for shutdown and survived; fixed, then rerun clean). Uncaught-error and unhandled-rejection paths were exercised with a dummy file: dir removed. A hard kill of `bun test` itself is not separately signal-tested (same helper).
+- **Hard kills (SIGKILL, power loss, OOM):** no handler can run. Recover with: `ls -d /tmp/opencode/codex-spike-auth-*`, then `shred -u /tmp/opencode/codex-spike-auth-*/home/auth.json` (best effort; on journaling/SSD filesystems `shred` is not a guarantee) and `rm -rf /tmp/opencode/codex-spike-auth-*`. Also look for orphaned `next dev` / `codex app-server` children started from the worktree (match by PID, not `pkill -f`). `/tmp` is not encrypted; treat a leftover dir as a leaked copy of the API key and rotate it if the machine is shared.
+- **The original `~/.codex/auth.json` is never modified**, moved or read by the spike; it is only the source of `copyFileSync`.
+- A real turn that times out, fails or is declined sends a best-effort `turn/interrupt` (if unfinished) and `thread/unsubscribe` (unless a session owns the thread); cleanup failures are logged.
+- History: an earlier server-owned cleanup (exit/SIGTERM handlers in the Next server) did not run under `next dev` and left two dirs (no `auth.json` in them); it was removed in favour of caller ownership.
+- Test note: the failing-unsubscribe case in `gateway.test.ts` wraps the real client in a small fake that overrides only `thread/unsubscribe`; everything else goes to the real `codex app-server`.
 
-## CI note
+## CI note: what is skipped and why
 
-`gateway.test.ts` and the raw-behavior tests need the real `codex` binary and are skipped when `codex --version` fails (e.g. GitHub runners). `gateway.auth.test.ts` and e2e leg 2 need `AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1` plus a credential source and are skipped with a printed message otherwise; they are not part of any make target.
+- `gateway.test.ts` (and the raw-behavior block): need the real `codex` binary; skipped when `codex --version` fails (GitHub runners).
+- `gateway.auth.test.ts`: needs real model access; prints SKIP unless `AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1` and `AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE` are set. No credentials are needed by default `make test` or CI.
+- `tests/e2e/codex-mcp-apps-spike.mjs`: in no make target or workflow; leg 2 (real model) also needs the opt-in variables.
+- No workflow, Makefile or package.json change was made by this spike (`git diff` of `.github`, `Makefile`, `package.json` is empty); only `next.config.ts` has a conditional addition that is a no-op when the variable is unset.
+
+## Final validation (2026-12-27, codex-cli 0.180.0, @assistant-ui/react 0.16.0, Next 16.4.6, Bun 1.4.4, Node 24)
+
+| Command                                                                                                                                                        | Result                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make format`                                                                                                                                                  | all matched files use the correct format                                                                                                                               |
+| `make lint`                                                                                                                                                    | no warnings in spike files (4 pre-existing elsewhere)                                                                                                                  |
+| `bunx tsc --noEmit`                                                                                                                                            | clean (also after the e2e run)                                                                                                                                         |
+| `make test` (no credentials)                                                                                                                                   | 215 pass, 0 fail, 32 files, 18.5 s; auth tests print SKIP                                                                                                              |
+| `make build` (variable unset)                                                                                                                                  | succeeds; routes: `/`, `/_not-found`, `/api/agent`, `/api/agent-proxy/[...target]`, `/api/chat`, `/api/codex`; no spike routes                                         |
+| `AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1 AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE=$HOME/.codex/auth.json bun test lib/agent/codex-app-server-spike/gateway.auth.test.ts` | 5 pass, 0 fail, 22.4 s                                                                                                                                                 |
+| same env, `node tests/e2e/codex-mcp-apps-spike.mjs`                                                                                                            | 3 legs PASS (flag-on dev; real-model leg `spike/turn,mcp-apps/read-resource,tools/call,tools/call`; unflagged build has no spike routes and returns 404), exit 0, 34 s |
+| secret scan of modified/untracked files and `.playwright-mcp` (`sk-`, `OPENAI_API_KEY`, `access_token`, `refresh_token`, `id_token`)                           | no hits                                                                                                                                                                |
+
+After the runs: no `/tmp/opencode/codex-spike-auth-*` dirs and no spike `next`, `codex app-server` or fixture processes remained.

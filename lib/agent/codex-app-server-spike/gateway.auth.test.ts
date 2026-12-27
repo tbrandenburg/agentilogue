@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnCodexAppServer, type RpcClient } from "./client";
+import { createCredentialHome, type CredentialHome } from "./credential-home";
 import { Denied, createMcpAppsGateway, type McpAppsGateway } from "./gateway";
 
 // Opt-in: real authenticated model turns. Needs AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1 and
 // AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE=<path to an auth.json>. The file is copied (never read)
-// into a disposable 0700 CODEX_HOME that is deleted afterwards.
+// once into a 0700 mkdtemp CODEX_HOME that is deleted on exit, SIGINT/SIGTERM and uncaught errors.
 const source = process.env.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE;
 const enabled = process.env.AGENTILOGUE_SPIKE_CODEX_AUTH_E2E === "1" && Boolean(source);
 if (!enabled)
@@ -20,31 +22,30 @@ const CALL =
 const SLOW =
   "Call the slow_wait tool from the fixture MCP server once, then reply with the word done.";
 
+let creds: CredentialHome | undefined;
 let root = "";
 let rpc: RpcClient;
 let gateway: McpAppsGateway;
+const clients: RpcClient[] = [];
+const spawnClient = async () => {
+  const client = await spawnCodexAppServer({ codexHome: join(root, "home") });
+  clients.push(client);
+  return client;
+};
 
 before(async () => {
   if (!enabled || !source) return;
-  root = await mkdtemp("/tmp/opencode/codex-spike-auth-");
-  await chmod(root, 0o700);
-  await mkdir(join(root, "home"), { mode: 0o700 });
-  await mkdir(join(root, "ws"));
-  await copyFile(source, join(root, "home/auth.json"));
-  await chmod(join(root, "home/auth.json"), 0o600);
+  creds = createCredentialHome(source, () => clients.forEach((client) => client.close()));
+  root = creds.root;
+  mkdirSync(join(root, "ws"));
   await writeFile(
     join(root, "home/config.toml"),
     `[mcp_servers.fixture]\ncommand = "node"\nargs = [${JSON.stringify(join(import.meta.dirname, "fixture-server.ts"))}]\n`,
   );
-  rpc = await spawnCodexAppServer({ codexHome: join(root, "home") });
+  rpc = await spawnClient();
   gateway = createMcpAppsGateway(rpc, join(root, "ws"));
 });
-after(async () => {
-  rpc?.close();
-  // let the killed child finish writing before removing the disposable home (and its credential copy)
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-  if (root) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
-});
+after(() => creds?.remove());
 
 const denied = (status: number) => (error: unknown) =>
   error instanceof Denied && error.status === status;
@@ -178,7 +179,7 @@ describe("real Codex model turn", { skip: !enabled }, () => {
   );
 
   it("surfaces a disconnect mid-turn as an unknown outcome", { timeout: 120_000 }, async () => {
-    const local = await spawnCodexAppServer({ codexHome: join(root, "home") });
+    const local = await spawnClient();
     local.setServerRequestHandler(() => ({ action: "accept", content: null, _meta: null }));
     const threadId = (
       (await local.request("thread/start", { cwd: join(root, "ws") })) as { thread: { id: string } }

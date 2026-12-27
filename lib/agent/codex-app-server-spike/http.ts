@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { isTrustedLocalRequest } from "@/lib/agent/http-handlers";
@@ -6,7 +6,7 @@ import { spawnCodexAppServer } from "./client";
 import { Denied, createMcpAppsGateway, type McpAppsGateway } from "./gateway";
 
 export const SPIKE_FLAG = "AGENTILOGUE_SPIKE_CODEX_MCP_APPS";
-export const AUTH_SOURCE = "AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE";
+export const REAL_TURN = "AGENTILOGUE_SPIKE_CODEX_REAL_TURN";
 const MODEL = "AGENTILOGUE_SPIKE_CODEX_MODEL";
 export const spikeEnabled = () => process.env[SPIKE_FLAG] === "1";
 
@@ -30,7 +30,7 @@ export const createSpikeHandler =
     try {
       const body: unknown = await request.json();
       const turn = Turn.safeParse(body);
-      if (turn.success && !process.env[AUTH_SOURCE]) return json({ error: "not found" }, 404);
+      if (turn.success && !process.env[REAL_TURN]) return json({ error: "not found" }, 404);
       const api = await gateway();
       if (Start.safeParse(body).success) return json(await api.start(FIXTURE_SERVER, FIXTURE_TOOL));
       if (turn.success) {
@@ -47,32 +47,27 @@ export const createSpikeHandler =
 let shared: Promise<McpAppsGateway> | undefined;
 
 // Disposable CODEX_HOME + workspace; Codex runs the fixture MCP server from this config.
-// Without AUTH_SOURCE the fixed default dir is used (no credentials). With AUTH_SOURCE the caller must
-// provide AGENTILOGUE_SPIKE_CODEX_DIR (a private temp dir it creates and deletes); the credential file is
-// only copied into it, and the child runs with HOME set to that dir.
+// Default: a fixed dir without credentials. Real-turn mode (REAL_TURN=1) requires a caller-owned
+// AGENTILOGUE_SPIKE_CODEX_DIR whose `home/auth.json` the caller prepared and will delete (see
+// credential-home.ts); this server never sees the original credential path and never copies it.
 export const sharedGateway = () => {
   shared ??= (async () => {
-    const auth = process.env[AUTH_SOURCE];
+    const real = process.env[REAL_TURN] === "1";
     const callerDir = process.env.AGENTILOGUE_SPIKE_CODEX_DIR;
-    if (auth && !callerDir) throw new Error(`${AUTH_SOURCE} requires AGENTILOGUE_SPIKE_CODEX_DIR`);
+    if (real && !callerDir) throw new Error(`${REAL_TURN} requires AGENTILOGUE_SPIKE_CODEX_DIR`);
     const root = callerDir ?? "/tmp/opencode/codex-mcp-apps-spike";
     const home = path.join(root, "home");
     const cwd = path.join(root, "workspace");
     await mkdir(home, { recursive: true, mode: 0o700 });
     await mkdir(cwd, { recursive: true });
     const fixture = path.join(process.cwd(), "lib/agent/codex-app-server-spike/fixture-server.ts");
-    if (auth) {
-      // opt-in real-model mode: copy only, never read, the credential file
-      await copyFile(auth, path.join(home, "auth.json"));
-      await chmod(path.join(home, "auth.json"), 0o600);
-    }
     await writeFile(
       path.join(home, "config.toml"),
       `[mcp_servers.${FIXTURE_SERVER}]\ncommand = "node"\nargs = [${JSON.stringify(fixture)}]\n`,
     );
     const client = await spawnCodexAppServer({
       codexHome: home,
-      ...(auth ? { homeDir: root } : {}),
+      ...(real ? { homeDir: root } : {}),
       onExit: () => {
         shared = undefined;
       },

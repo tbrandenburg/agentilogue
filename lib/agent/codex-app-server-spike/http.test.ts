@@ -46,13 +46,13 @@ it("rejects cross-origin callers and unknown sessions, and passes only the allow
   assert.equal((await handler(post({ ...local, "x-spike-session": "good" }))).status, 200);
 });
 
-it("keeps the real-model turn endpoint off, without spawning the gateway, unless an auth source is configured", async () => {
+it("keeps the real-model turn endpoint off, without spawning the gateway, unless an auth source is set", async () => {
   let built = 0;
   const handler = createSpikeHandler(
     async () => (built++, gateway),
     () => true,
   );
-  assert.equal(process.env.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE, undefined);
+  assert.equal(process.env.AGENTILOGUE_SPIKE_CODEX_REAL_TURN, undefined);
   const response = await handler(post(local, { method: "spike/turn", decision: "accept" }));
   assert.equal(response.status, 404);
   assert.equal(built, 0);

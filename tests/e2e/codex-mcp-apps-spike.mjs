@@ -1,14 +1,16 @@
 // Real-browser proof for the disabled-by-default Codex App Server MCP Apps spike (issue #143).
-// Leg 1 (flag on, next dev): inline render + app tool call. Leg 2 (flag unset, next build + next start): 404.
+// Leg 1 (flag on, next dev): inline render + app tool call. Leg 3 (flag unset, next build + next start): the
+// spike routes are absent from the build and return 404.
 // Starts its own servers on free ports and a real `codex app-server`; needs no model auth.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { openSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { createCredentialHome } from "../../lib/agent/codex-app-server-spike/credential-home.ts";
 
 const FLAG = "AGENTILOGUE_SPIKE_CODEX_MCP_APPS";
 const logDir = await mkdtemp("/tmp/opencode/codex-spike-e2e-");
@@ -26,8 +28,12 @@ const findPort = async () => {
 const startServer = async (name, script, flagOn, extraEnv = {}) => {
   const port = await findPort();
   const env = { ...process.env, ...extraEnv };
-  // only the real-model leg may see credential settings
-  if (!extraEnv.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE) delete env.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE;
+  // credential settings never reach the servers; only the real-model leg gets REAL_TURN + a prepared DIR
+  delete env.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE;
+  if (!extraEnv.AGENTILOGUE_SPIKE_CODEX_REAL_TURN) {
+    delete env.AGENTILOGUE_SPIKE_CODEX_REAL_TURN;
+    delete env.AGENTILOGUE_SPIKE_CODEX_DIR;
+  }
   if (flagOn) env[FLAG] = "1";
   else delete env[FLAG];
   const log = openSync(join(logDir, `${name}.log`), "w");
@@ -66,7 +72,13 @@ const post = (base, body) =>
   });
 
 const stops = [];
-process.on("exit", () => stops.forEach((stop) => stop()));
+const stopAll = () => stops.forEach((stop) => stop());
+process.on("exit", stopAll);
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+])
+  process.on(signal, () => process.exit(code));
 
 const positiveLeg = async () => {
   const dev = await startServer("dev", "dev", true);
@@ -111,7 +123,8 @@ const positiveLeg = async () => {
 };
 
 // Opt-in: real authenticated Codex turn. The credential file is copied (never read) by the server
-// into a mkdtemp 0700 dir that this script creates and deletes in `finally`.
+// once into a 0700 mkdtemp dir (credential-home.ts) removed on exit, SIGINT/SIGTERM and errors.
+// Set AGENTILOGUE_SPIKE_CODEX_HOLD=1 to pause 60s inside that window (used to test signal cleanup).
 const authLeg = async () => {
   const source = process.env.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE;
   if (process.env.AGENTILOGUE_SPIKE_CODEX_AUTH_E2E !== "1" || !source) {
@@ -120,16 +133,20 @@ const authLeg = async () => {
     );
     return;
   }
-  const root = await mkdtemp("/tmp/opencode/codex-spike-auth-e2e-");
-  await chmod(root, 0o700);
+  const creds = createCredentialHome(source, stopAll);
   let dev;
   let browser;
   try {
     dev = await startServer("dev-auth", "dev", true, {
-      AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE: source,
-      AGENTILOGUE_SPIKE_CODEX_DIR: root,
+      AGENTILOGUE_SPIKE_CODEX_REAL_TURN: "1",
+      AGENTILOGUE_SPIKE_CODEX_DIR: creds.root,
       AGENTILOGUE_SPIKE_CODEX_MODEL: process.env.AGENTILOGUE_SPIKE_CODEX_MODEL ?? "gpt-5.6-luna",
     });
+    stops.push(dev.stop);
+    if (process.env.AGENTILOGUE_SPIKE_CODEX_HOLD === "1") {
+      console.log(`HOLDING ${creds.root}`);
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
+    }
     browser = await chromium.launch();
     const page = await browser.newPage();
     const methods = [];
@@ -153,23 +170,28 @@ const authLeg = async () => {
   } finally {
     await browser?.close();
     dev?.stop();
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    creds.remove();
   }
 };
 
 const negativeLeg = async () => {
+  // stale dev-generated route types would reference the spike files that this build does not discover
+  await rm(".next/dev", { recursive: true, force: true });
   const build = spawnSync("bun", ["run", "build"], {
     env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== FLAG)),
     encoding: "utf8",
   });
   assert.equal(build.status, 0, `build failed:\n${build.stdout}\n${build.stderr}`);
+  assert.ok(
+    !build.stdout.includes("spikes/codex-mcp-apps"),
+    "spike routes must not be in the build",
+  );
   const prod = await startServer("start", "start", false);
   stops.push(prod.stop);
   try {
     assert.equal((await fetch(`${prod.base}/spikes/codex-mcp-apps`)).status, 404);
     assert.equal((await post(prod.base, { method: "spike/start" })).status, 404);
-    console.log("PASS flag-unset production build returns 404 for page and API");
+    console.log("PASS flag-unset build lists no spike routes; page and API return 404");
   } finally {
     prod.stop();
   }

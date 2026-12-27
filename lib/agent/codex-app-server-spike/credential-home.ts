@@ -1,0 +1,45 @@
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+export type CredentialHome = {
+  root: string;
+  home: string;
+  /** Idempotent; throws if the directory still exists afterwards. */
+  remove: () => void;
+};
+
+const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// Single owner of the one credential copy per run: a 0700 mkdtemp dir holding `home/auth.json` (0600),
+// copied (never read) from `source`. Removed on normal exit, SIGINT/SIGTERM and uncaught errors.
+// `beforeRemove` must stop every child that may still write into the directory.
+export const createCredentialHome = (source: string, beforeRemove: () => void): CredentialHome => {
+  const root = mkdtempSync("/tmp/opencode/codex-spike-auth-");
+  chmodSync(root, 0o700);
+  const home = join(root, "home");
+  mkdirSync(home, { mode: 0o700 });
+  copyFileSync(source, join(home, "auth.json"));
+  chmodSync(join(home, "auth.json"), 0o600);
+  let removed = false;
+  const remove = () => {
+    if (removed) return;
+    beforeRemove();
+    sleepSync(1000);
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    if (existsSync(root)) throw new Error(`credential temp dir not removed: ${root}`);
+    removed = true;
+  };
+  process.on("exit", remove);
+  for (const [signal, code] of [
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+  ] as const)
+    process.on(signal, () => (remove(), process.exit(code)));
+  for (const event of ["uncaughtException", "unhandledRejection"] as const)
+    process.on(event, (error) => {
+      remove();
+      console.error(error);
+      process.exit(1);
+    });
+  return { root, home, remove };
+};
