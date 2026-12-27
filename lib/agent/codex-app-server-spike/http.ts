@@ -29,6 +29,14 @@ const TURN_PROMPT =
 const FIXTURE_SERVER = "fixture";
 const FIXTURE_TOOL = "show_counter";
 
+const originOf = (request: Request) => {
+  try {
+    return new URL(request.headers.get("origin") ?? request.headers.get("referer") ?? "").origin;
+  } catch {
+    throw new Denied("forbidden", 403);
+  }
+};
+
 const readBody = async (request: Request): Promise<unknown> => {
   const declared = Number(request.headers.get("content-length") ?? 0);
   if (declared > MAX_REQUEST_BYTES) throw new Denied("request too large", 413);
@@ -50,9 +58,8 @@ export const createSpikeHandler =
     if (!enabled()) return json({ error: "not found" }, 404);
     if (!isTrustedLocalRequest(request, true)) return json({ error: "forbidden" }, 403);
     const token = request.headers.get("x-spike-session");
-    const owner = new URL(request.headers.get("origin") ?? request.headers.get("referer") ?? "")
-      .origin;
     try {
+      const owner = originOf(request);
       const body = await readBody(request);
       const turn = Turn.safeParse(body);
       if (turn.success && !process.env[REAL_TURN]) return json({ error: "not found" }, 404);

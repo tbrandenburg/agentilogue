@@ -9,6 +9,7 @@ import { openSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { stopAndWait } from "../../lib/agent/codex-app-server-spike/process-stop.ts";
 import { createCredentialHome } from "../../lib/agent/codex-app-server-spike/credential-home.ts";
 
 const FLAG = "AGENTILOGUE_SPIKE_CODEX_MCP_APPS";
@@ -47,12 +48,10 @@ const startServer = async (name, script, flagOn, extraEnv = {}) => {
     detached: true,
   });
   const base = `http://127.0.0.1:${port}`;
+  // waits until every process in the group (next workers included) is gone; SIGKILL after the grace
   const stop = () => {
-    try {
-      process.kill(-child.pid, "SIGTERM");
-    } catch (error) {
-      if (error.code !== "ESRCH") throw error;
-    }
+    const left = stopAndWait([{ pid: child.pid, group: true }]);
+    if (left.length) console.error(`${name}: process group ${child.pid} survived SIGKILL`);
   };
   for (let i = 0; i < 120; i += 1) {
     if (
@@ -107,9 +106,11 @@ const positiveLeg = async () => {
     await approval.getByRole("button", { name: "Deny" }).click();
     await out.getByText("inc:").waitFor({ timeout: 30_000 });
     assert.ok(!(await out.textContent()).includes('"count":1'), "denied call must not run");
+    await approval.waitFor({ state: "detached", timeout: 10_000 }); // else Approve can hit the stale card
     await frame.locator("#inc").click();
     await approval.getByRole("button", { name: "Approve" }).click();
     await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
+    await approval.waitFor({ state: "detached", timeout: 10_000 });
     await frame.locator("#secret").click();
     await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
     assert.equal(await approval.count(), 0, "invisible tool raises no approval");
@@ -226,6 +227,7 @@ const authLeg = async () => {
       .waitFor({ timeout: 30_000 });
     await approvalCard.getByRole("button", { name: "Approve" }).click();
     await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
+    await approvalCard.waitFor({ state: "detached", timeout: 10_000 });
     await frame.locator("#secret").click();
     await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
     await mkdir(".playwright-mcp", { recursive: true });

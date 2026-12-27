@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { RpcClient } from "./client";
-import { createApprovals, type Approval, type Approvals, type Decision } from "./approvals";
+import {
+  MAX_PENDING_APPROVALS,
+  createApprovals,
+  type Approval,
+  type Approvals,
+  type Decision,
+} from "./approvals";
 import {
   APP_MIME,
   Denied,
@@ -72,7 +78,7 @@ export const createMcpAppsGateway = (
   const release = async (token: string, session: Session) => {
     sessions.delete(token);
     session.approvals.denyAll("session-ended");
-    await session.turn?.interrupt().catch((error: unknown) => warn("turn/interrupt", error));
+    await session.turn?.release().catch((error: unknown) => warn("turn/interrupt", error));
     return rpc.request("thread/unsubscribe", { threadId: session.threadId });
   };
   const sweep = () => {
@@ -150,6 +156,10 @@ export const createMcpAppsGateway = (
     return { content, uri, html: content.text };
   };
 
+  const checkPending = (session: Session) => {
+    if (session.approvals.list().length >= MAX_PENDING_APPROVALS)
+      throw new Denied("too many pending approvals", 429);
+  };
   const handle: McpAppsGateway["handle"] = async (token, owner, body) => {
     const { session } = live(token, owner);
     const parsed = HostRequest.safeParse(body);
@@ -159,12 +169,14 @@ export const createMcpAppsGateway = (
     if (request.method === "tools/call") {
       if (JSON.stringify(request.params.arguments ?? {}).length > MAX_ARGUMENT_BYTES)
         throw new Denied("arguments too large", 413);
+      checkPending(session);
       const found = (await tools(session.threadId, server)).find(
         (tool) => tool.name === request.params.name,
       );
       const visibility = found?._meta?.ui?.visibility ?? ["model", "app"];
       if (!found || !visibility.includes("app")) throw new Denied("tool not callable by apps", 403);
       live(token, owner); // the session may have ended while descriptors loaded
+      checkPending(session); // re-check: concurrent calls all pass the first check while descriptors load
       // Codex does not ask for app-initiated calls: the user must, or the call is denied.
       const answer = await session.approvals.ask({
         kind: "app-tool-call",

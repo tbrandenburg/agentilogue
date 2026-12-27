@@ -4,6 +4,8 @@ import { createInterface } from "node:readline";
 export type RpcClient = {
   request: (method: string, params: unknown) => Promise<unknown>;
   close: () => void;
+  /** Child pid; the app-server stays in the caller's process group so a group stop reaches it. */
+  pid: number | undefined;
   /** Methods of server-initiated requests (e.g. approvals) that were answered with an error. */
   rejectedServerRequests: string[];
   /** Observe notifications; returns unsubscribe. */
@@ -130,6 +132,7 @@ export const spawnCodexAppServer = async (options: CodexAppServerOptions): Promi
   child.stdin.write(`${JSON.stringify({ method: "initialized" })}\n`);
   return {
     request,
+    pid: child.pid,
     rejectedServerRequests,
     subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
     setServerRequestHandler: (handler) => {

@@ -4,19 +4,20 @@ import type { RpcClient } from "./client";
 import { createApprovals } from "./approvals";
 import { DISCONNECTED, createTurn } from "./turn";
 
+const tick = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
 // State machine only: notifications are fed by hand. The same paths run against the real
 // `codex app-server` in gateway.auth.test.ts (opt-in, needs model access).
-const fake = () => {
+const fake = (startDelayMs = 0) => {
   const calls: { method: string; params: unknown }[] = [];
   const rpc = {
     request: async (method: string, params: unknown) => {
       calls.push({ method, params });
+      if (method === "turn/start" && startDelayMs) await tick(startDelayMs);
       return method === "turn/start" ? { turn: { id: "t1" } } : {};
     },
   } as unknown as RpcClient;
   return { rpc, calls };
 };
-const tick = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
 const started = {
   threadId: "th",
   item: {
@@ -130,5 +131,105 @@ describe("turn terminal outcomes", () => {
     turn.notify("turn/completed", done("completed"));
     const state = turn.state();
     assert.equal(state.status === "done" && state.part?.resourceUri, "ui://s/a.html");
+  });
+});
+
+const interrupts = (calls: { method: string; params: unknown }[]) =>
+  calls.filter((call) => call.method === "turn/interrupt");
+
+describe("teardown before and after the turn id is known", () => {
+  it("interrupt before turn/start answers is applied as soon as the id arrives", async () => {
+    const { rpc, calls } = fake(60);
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    await turn.interrupt();
+    assert.equal(interrupts(calls).length, 0, "nothing to interrupt yet");
+    await tick(120);
+    assert.deepEqual(interrupts(calls), [
+      { method: "turn/interrupt", params: { threadId: "th", turnId: "t1" } },
+    ]);
+  });
+
+  it("release before the id ends the turn, interrupts on arrival and clears the timer", async () => {
+    const { rpc, calls } = fake(60);
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined, 100);
+    await turn.release();
+    const state = turn.state();
+    assert.equal(state.status === "done" && state.outcome.turnStatus, "interrupted");
+    await tick(250); // past the 100ms turn timeout
+    assert.equal(turn.state().status === "done" && turn.state(), state, "timer did not re-finish");
+    assert.equal(interrupts(calls).length, 1);
+    assert.deepEqual(interrupts(calls)[0]?.params, { threadId: "th", turnId: "t1" });
+  });
+
+  it("release after the id interrupts once and does not time out later", async () => {
+    const { rpc, calls } = fake();
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined, 60);
+    await tick();
+    await turn.release();
+    await tick(120);
+    const state = turn.state();
+    assert.equal(state.status === "done" && state.outcome.turnStatus, "interrupted");
+    assert.equal(interrupts(calls).length, 1);
+  });
+});
+
+describe("approvals across turn end", () => {
+  it("turn end declines elicitations but leaves app-tool-call approvals pending", async () => {
+    const { rpc } = fake();
+    const approvals = createApprovals(5000);
+    const turn = createTurn(rpc, "th", approvals, "go", undefined);
+    const app = approvals.ask({ kind: "app-tool-call", prompt: "p", server: "s", tool: "x" });
+    const reply = turn.elicit({ threadId: "th", serverName: "s", message: "ok?" });
+    await tick();
+    turn.notify("turn/completed", done("completed"));
+    assert.equal((await reply).action, "decline");
+    assert.deepEqual(
+      approvals.list().map((entry) => entry.kind),
+      ["app-tool-call"],
+    );
+    approvals.resolve(approvals.list()[0]?.id ?? "", "accept");
+    assert.deepEqual(await app, { decision: "accept", by: "user" });
+  });
+});
+
+describe("elicitation bounds", () => {
+  it("rejects oversized tool_params without opening an approval", async () => {
+    const { rpc } = fake();
+    const approvals = createApprovals(5000);
+    const turn = createTurn(rpc, "th", approvals, "go", undefined);
+    await assert.rejects(
+      turn.elicit({
+        threadId: "th",
+        serverName: "s",
+        _meta: { tool_name: "x", tool_params: { blob: "a".repeat(5000) } },
+      }),
+      /too large/,
+    );
+    assert.deepEqual(approvals.list(), []);
+    const small = turn.elicit({
+      threadId: "th",
+      serverName: "s",
+      _meta: { tool_name: "x", tool_params: { n: 1 } },
+    });
+    await tick();
+    assert.deepEqual(approvals.list()[0]?.arguments, { n: 1 });
+    approvals.denyAll("session-ended");
+    await small;
+  });
+
+  it("declines forms with required fields instead of accepting empty content", async () => {
+    const { rpc } = fake();
+    const approvals = createApprovals(5000);
+    const turn = createTurn(rpc, "th", approvals, "go", undefined);
+    const reply = await turn.elicit({
+      threadId: "th",
+      serverName: "s",
+      requestedSchema: { type: "object", required: ["name"], properties: { name: {} } },
+    });
+    assert.deepEqual(reply, { action: "decline", content: null, _meta: null });
+    assert.deepEqual(approvals.list(), []);
+    turn.notify("turn/completed", done("completed"));
+    const state = turn.state();
+    assert.equal(state.status === "done" && state.outcome.approvals[0]?.by, "unsupported-form");
   });
 });

@@ -140,8 +140,11 @@ export function Demo() {
     }, 500);
     return () => clearInterval(timer);
   }, [token]);
-  if (error) return <p>spike failed: {error}</p>;
   const part = session?.part ?? (poll?.turn?.status === "done" ? poll.turn.part : undefined);
+  const callId = part?.toolCallId;
+  // each poll returns a fresh part object; keep Thread's input stable or the iframe remounts every poll
+  const started = useMemo(() => (token && part ? { token, part } : undefined), [token, callId]);
+  if (error) return <p>spike failed: {error}</p>;
   const outcome = poll?.turn?.status === "done" ? poll.turn.outcome : undefined;
   return (
     <main style={{ maxWidth: 640, margin: "2rem auto" }}>
@@ -170,7 +173,7 @@ export function Demo() {
           {outcome.turnStatus}: {outcome.toolError ?? outcome.toolStatus ?? "no app"}
         </p>
       )}
-      {token && part ? <Thread started={{ token, part }} /> : <p>waiting…</p>}
+      {started ? <Thread started={started} /> : <p>waiting…</p>}
     </main>
   );
 }

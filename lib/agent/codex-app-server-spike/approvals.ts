@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { Denied } from "./policy";
 
 export type Decision = "accept" | "decline";
-export type DecidedBy = "user" | "timeout" | "session-ended";
+export type DecidedBy = "user" | "timeout" | "session-ended" | "turn-ended" | "unsupported-form";
+export const MAX_PENDING_APPROVALS = 5;
 
 // Data shape follows assistant-ui's tool-call `approval` ({ id, prompt }) plus what a user needs to decide.
 export type Approval = {
@@ -42,8 +43,10 @@ export const createApprovals = (timeoutMs: number) => {
       if (!entry) throw new Denied("approval unknown or already resolved", 409);
       entry.settle({ decision, by: "user" });
     },
-    denyAll: (by: DecidedBy) =>
-      [...open.values()].forEach((entry) => entry.settle({ decision: "decline", by })),
+    denyAll: (by: DecidedBy, kind?: Approval["kind"]) =>
+      [...open.values()]
+        .filter((entry) => !kind || entry.approval.kind === kind)
+        .forEach((entry) => entry.settle({ decision: "decline", by })),
   };
 };
 export type Approvals = ReturnType<typeof createApprovals>;

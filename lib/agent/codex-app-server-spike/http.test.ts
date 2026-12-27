@@ -114,3 +114,10 @@ it("keeps the real-model turn endpoint off, without spawning the gateway, unless
   assert.equal(response.status, 404);
   assert.equal(built, 0);
 });
+
+it("answers a null or malformed origin/referer with 403, never a 500", async () => {
+  const handler = on();
+  for (const headers of [{ origin: "null" }, { referer: "not a url" }] as Record<string, string>[])
+    assert.equal((await handler(post({ ...headers, "x-spike-session": "good" }))).status, 403);
+  assert.equal((await handler(post({ ...local, "x-spike-session": "good" }))).status, 200);
+});

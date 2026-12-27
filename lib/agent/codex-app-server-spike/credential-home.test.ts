@@ -55,4 +55,46 @@ describe("credential ownership", () => {
         assert.equal(existsSync(source), true, "the original is never touched");
       },
     );
+
+  // The owner waits for children to exit instead of sleeping a fixed time before removing the directory.
+  for (const [name, child, expectedMs] of [
+    ["a child that ignores SIGTERM for 1.5s", "setTimeout(() => process.exit(0), 1500)", 400],
+    ["a child that never exits on SIGTERM (SIGKILL after grace)", "setInterval(() => {}, 1000)", 0],
+  ] as const)
+    it(`removes the directory only after ${name} is gone`, { timeout: 30_000 }, async () => {
+      const dir = await mkdtemp("/tmp/opencode/codex-cred-test-");
+      const source = join(dir, "auth.json");
+      writeFileSync(source, "synthetic");
+      const owner = spawn(
+        "bun",
+        [
+          "-e",
+          `const { createCredentialHome } = await import(${JSON.stringify(join(import.meta.dirname, "credential-home.ts"))});
+           const { stopAndWait } = await import(${JSON.stringify(join(import.meta.dirname, "process-stop.ts"))});
+           const { spawn } = await import("node:child_process");
+           const kid = spawn("node", ["-e", "process.on('SIGTERM', () => {}); ${child}"], { stdio: "ignore" });
+           const c = createCredentialHome(${JSON.stringify(source)}, () => {
+             const left = stopAndWait([{ pid: kid.pid }], 2500, 2000);
+             if (left.length) throw new Error("child survived");
+           });
+           console.log(c.root + " " + kid.pid); setInterval(() => {}, 1000);`,
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+      let stderr = "";
+      owner.stderr.on("data", (data: Buffer) => (stderr += data.toString()));
+      const [chunk] = (await once(owner.stdout, "data")) as [Buffer];
+      const [root, pid] = chunk.toString().trim().split(" ") as [string, string];
+      await new Promise((resolve) => setTimeout(resolve, 700)); // child has installed its SIGTERM handler
+      const started = Date.now();
+      owner.kill("SIGTERM");
+      const [exit] = (await once(owner, "exit")) as [number];
+      assert.equal(exit, 143, stderr);
+      assert.equal(stderr, "", "teardown logged no error");
+      assert.equal(existsSync(root), false);
+      for (let i = 0; i < 20 && existsSync(`/proc/${pid}`); i += 1)
+        await new Promise((resolve) => setTimeout(resolve, 50)); // init reaps the orphan
+      assert.equal(existsSync(`/proc/${pid}`), false, "child is gone when the owner exits");
+      assert.ok(Date.now() - started >= expectedMs, "waited for the child rather than racing it");
+    });
 });

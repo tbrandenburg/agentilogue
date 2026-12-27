@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnCodexAppServer, type RpcClient } from "./client";
+import { stopAndWait } from "./process-stop";
 import { createCredentialHome, type CredentialHome } from "./credential-home";
 import { Denied, createMcpAppsGateway, type Decision, type McpAppsGateway } from "./gateway";
 
@@ -35,7 +36,13 @@ const spawnClient = async () => {
 
 before(async () => {
   if (!enabled || !source) return;
-  creds = createCredentialHome(source, () => clients.forEach((client) => client.close()));
+  creds = createCredentialHome(source, () => {
+    clients.forEach((client) => client.close());
+    const left = stopAndWait(
+      clients.flatMap((client) => (client.pid ? [{ pid: client.pid }] : [])),
+    );
+    assert.deepEqual(left, [], "app-server processes survived SIGKILL");
+  });
   root = creds.root;
   mkdirSync(join(root, "ws"));
   await writeFile(

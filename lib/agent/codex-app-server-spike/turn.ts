@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { RpcClient } from "./client";
 import type { Approvals, DecidedBy, Decision } from "./approvals";
-import { TurnStarted } from "./policy";
+import { TurnStarted, capped } from "./policy";
 
 const McpToolCallItem = z.object({
   type: z.literal("mcpToolCall"),
@@ -25,6 +25,10 @@ const TurnCompleted = z.object({ turn: z.object({ status: z.string() }) });
 export const Elicitation = z.object({
   threadId: z.string(),
   serverName: z.string(),
+  requestedSchema: z
+    .object({ required: z.array(z.string()).optional() })
+    .loose()
+    .nullish(),
   message: z.string().optional(),
   _meta: z
     .object({
@@ -37,6 +41,7 @@ export const Elicitation = z.object({
 
 export const DISCONNECTED = "app-server/disconnected";
 export const TURN_TIMEOUT_MS = 90_000;
+export const MAX_APPROVAL_ARGUMENT_BYTES = 4096;
 
 export type TurnOutcome = {
   /** Codex turn status, or "disconnected" / "timed-out" when no turn/completed arrived. */
@@ -78,14 +83,21 @@ export const createTurn = (
   let item: z.infer<typeof McpToolCallItem> | undefined;
   let turnId: string | undefined;
   let state: TurnState = { status: "running" };
+  let stopRequested = false;
+  // Before turn/start has answered there is nothing to interrupt yet: remember it and do it on arrival.
   const interrupt = async () => {
-    if (state.status === "done" || !turnId) return;
+    if (state.status === "done") return;
+    if (!turnId) {
+      stopRequested = true;
+      return;
+    }
     await rpc.request("turn/interrupt", { threadId, turnId });
   };
   const finish = (turnStatus: string) => {
     if (state.status === "done") return;
     clearTimeout(timer);
-    approvals.denyAll("session-ended");
+    // only Codex's own requests belong to the turn; app-initiated approvals outlive it
+    approvals.denyAll("turn-ended", "elicitation");
     const uri = item?.mcpAppUi?.resourceUri ?? item?.mcpAppResourceUri ?? undefined;
     const toolStatus =
       item?.status === "completed" || item?.status === "failed"
@@ -136,12 +148,20 @@ export const createTurn = (
     })
     .then((started) => {
       turnId = TurnStarted.parse(started).turn.id;
+      if (stopRequested)
+        void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
     })
     .catch(() => finish("failed"));
 
   return {
     state: () => state,
     interrupt,
+    /** Session teardown: interrupt (now or once the turn id is known), stop the timer, end the turn. */
+    release: async () => {
+      const pending = interrupt();
+      finish("interrupted");
+      await pending;
+    },
     notify: (method: string, params: unknown) => {
       if (method === DISCONNECTED) return finish("disconnected");
       if (method === "item/started" || method === "item/completed") {
@@ -155,12 +175,22 @@ export const createTurn = (
     elicit: async (params: unknown) => {
       const ask = Elicitation.parse(params);
       const tool = ask._meta?.tool_name;
+      // this host cannot render a form: decline honestly instead of accepting with empty content
+      if (ask.requestedSchema?.required?.length) {
+        decided.push({
+          kind: ask._meta?.codex_approval_kind,
+          tool,
+          decision: "decline",
+          by: "unsupported-form",
+        });
+        return { action: "decline", content: null, _meta: null };
+      }
       const result = await approvals.ask({
         kind: "elicitation",
         prompt: (ask.message ?? `Allow ${ask.serverName} to continue?`).slice(0, 500),
         server: ask.serverName,
         tool,
-        arguments: ask._meta?.tool_params,
+        arguments: capped(ask._meta?.tool_params ?? null, MAX_APPROVAL_ARGUMENT_BYTES),
       });
       decided.push({ kind: ask._meta?.codex_approval_kind, tool, ...result });
       return { action: result.decision, content: null, _meta: null };

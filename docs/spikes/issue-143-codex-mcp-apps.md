@@ -30,7 +30,7 @@ Caveat: dev-generated route types in `.next/dev/types` can reference spike files
 | `lib/agent/codex-app-server-spike/fixture-server.ts` (fixture)                                                        |      94 |
 | tests: `gateway.test.ts` 186, `gateway.auth.test.ts` 204, `http.test.ts` 59, `tests/e2e/codex-mcp-apps-spike.mjs` 202 |     651 |
 
-This exceeds the repo's ~300 net LOC challenge. The gateway (policy, validation, real-turn projection and cleanup) is the largest file; the share attributable to authorization policy was not measured separately. The widget side is stock: `Tools({ mcpApp: McpAppRenderer({ host: McpAppsRemoteHost({ url, headers }) }) })`. No custom iframe, no copied sources, no parallel MCP client (Codex owns the MCP connection; the gateway only calls `mcpServerStatus/list`, `mcpServer/resource/read`, `mcpServer/tool/call`, `thread/start`, `turn/start`, `thread/unsubscribe`).
+These are the #143 spike numbers; after #147 the handwritten source is 1,188 lines (ADR 0003 lists the files). This exceeds the repo's ~300 net LOC challenge. The gateway (policy, validation, real-turn projection and cleanup) is the largest file; the share attributable to authorization policy was not measured separately. The widget side is stock: `Tools({ mcpApp: McpAppRenderer({ host: McpAppsRemoteHost({ url, headers }) }) })`. No custom iframe, no copied sources, no parallel MCP client (Codex owns the MCP connection; the gateway only calls `mcpServerStatus/list`, `mcpServer/resource/read`, `mcpServer/tool/call`, `thread/start`, `turn/start`, `thread/unsubscribe`).
 
 ## Reproduce
 
@@ -177,6 +177,8 @@ After the runs: no `/tmp/opencode/codex-spike-auth-*` dirs and no spike `next`, 
 ## Issue #147 boundary proof
 
 Decision (Proposed): [ADR 0003](../decisions/0003-codex-native-mcp-apps-boundary.md). The spike module was evolved in place (still flag-gated, still absent from the production route table). It now resolves the security-relevant limitations above: sessions are bound to token + origin with a 15 min TTL and cap of 8; body/argument/response size limits; CSP validated and permissions dropped; app-initiated calls and model-initiated elicitations become user-resolved pending approvals (`session/poll`, `approval/resolve`) instead of being auto-answered; interrupted, disconnected and timed-out turns end with `... - outcome unknown`. Limitations 3 (approval auto-answer) and 6 (size limits, CSP validation) are closed; 1 (identity) is closed to the trusted-local level only.
+
+Sessions have a fixed 15 min TTL from creation (activity does not extend it). `end` invalidates the token before calling `thread/unsubscribe`; if that call fails the response is `unsubscribed: false` with the reason and the token stays dead. Teardown waits for the app-server and dev-server process groups to exit (SIGKILL after a grace period) before the credential directory is removed.
 
 Opt-in commands (costs tokens; the credential file is copied once, never read):
 

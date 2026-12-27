@@ -8,11 +8,10 @@ export type CredentialHome = {
   remove: () => void;
 };
 
-const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
 // Single owner of the one credential copy per run: a 0700 mkdtemp dir holding `home/auth.json` (0600),
 // copied (never read) from `source`. Removed on normal exit, SIGINT/SIGTERM and uncaught errors.
-// `beforeRemove` must stop every child that may still write into the directory.
+// `beforeRemove` must stop AND wait for every child that may still write into the directory (see
+// stopAndWait); there is no fixed sleep.
 export const createCredentialHome = (source: string, beforeRemove: () => void): CredentialHome => {
   const root = mkdtempSync("/tmp/opencode/codex-spike-auth-");
   chmodSync(root, 0o700);
@@ -24,20 +23,28 @@ export const createCredentialHome = (source: string, beforeRemove: () => void): 
   const remove = () => {
     if (removed) return;
     beforeRemove();
-    sleepSync(1000);
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     if (existsSync(root)) throw new Error(`credential temp dir not removed: ${root}`);
     removed = true;
   };
-  process.on("exit", remove);
+  // exit handlers must not throw: report loudly and fail the exit code instead
+  const safeRemove = () => {
+    try {
+      remove();
+    } catch (error) {
+      console.error(error);
+      process.exitCode = 1;
+    }
+  };
+  process.on("exit", safeRemove);
   for (const [signal, code] of [
     ["SIGINT", 130],
     ["SIGTERM", 143],
   ] as const)
-    process.on(signal, () => (remove(), process.exit(code)));
+    process.on(signal, () => (safeRemove(), process.exit(code)));
   for (const event of ["uncaughtException", "unhandledRejection"] as const)
     process.on(event, (error) => {
-      remove();
+      safeRemove();
       console.error(error);
       process.exit(1);
     });
