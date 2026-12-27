@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnCodexAppServer, type RpcClient } from "./client";
@@ -7,10 +8,13 @@ import { Denied, MAX_SESSIONS, createMcpAppsGateway, type McpAppsGateway } from 
 import { FIXTURE_URI } from "./fixture-server";
 
 // Real `codex app-server` + real stdio fixture MCP server; no model/auth needed.
+// These tests need the real `codex` binary (absent on CI runners); they are skipped only when it is missing.
+const hasCodex = spawnSync("codex", ["--version"]).status === 0;
 let rpc: RpcClient;
 let gateway: McpAppsGateway;
 
 before(async () => {
+  if (!hasCodex) return;
   const root = await mkdtemp("/tmp/opencode/codex-spike-test-");
   await mkdir(join(root, "home"));
   await mkdir(join(root, "ws"));
@@ -21,12 +25,12 @@ before(async () => {
   rpc = await spawnCodexAppServer({ codexHome: join(root, "home") });
   gateway = createMcpAppsGateway(rpc, join(root, "ws"));
 });
-after(() => rpc.close());
+after(() => rpc?.close());
 
 const denied = (status: number) => (error: unknown) =>
   error instanceof Denied && error.status === status;
 
-describe("native Codex App Server MCP Apps gateway", () => {
+describe("native Codex App Server MCP Apps gateway", { skip: !hasCodex }, () => {
   it("starts a call and delivers the app resource with original structured content", async () => {
     const started = await gateway.start("fixture", "show_counter");
     assert.equal(started.part.resourceUri, FIXTURE_URI);
@@ -129,7 +133,7 @@ describe("native Codex App Server MCP Apps gateway", () => {
 });
 
 // Raw native behavior of codex-cli 0.180.0 that forces app-side policy (see docs/spikes/issue-143).
-describe("native Codex App Server behavior (raw, no gateway)", () => {
+describe("native Codex App Server behavior (raw, no gateway)", { skip: !hasCodex }, () => {
   const raw = async () => {
     const started = (await rpc.request("thread/start", { cwd: "/tmp/opencode" })) as {
       thread: { id: string };

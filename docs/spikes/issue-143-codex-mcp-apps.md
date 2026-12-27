@@ -95,3 +95,7 @@ Rendering and the data plane need ~470 LOC of glue; the cost is the authorizatio
 - CSP and permissions from `_meta.ui` are passed to assistant-ui's frame without app-side validation.
 - Disposable directories use a fixed path under `/tmp/opencode` (override `AGENTILOGUE_SPIKE_CODEX_DIR`) rather than `mkdtemp`.
 - `next build` warns "dynamic filesystem access causes tracing of the whole project" for the `spawn` in `client.ts`; must be addressed before shipping.
+
+## CI note
+
+The gateway and raw-behavior tests need the real `codex` binary. They are skipped when `codex --version` fails (e.g. GitHub runners) and run locally with `make test`.
