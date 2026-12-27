@@ -87,6 +87,9 @@ See [ADR 0001](docs/decisions/0001-agent-integration-lanes.md) for the accepted 
 
 ## Lessons Learned
 
+- 2026-12-27: Pitfall: Tests created temp dirs (~125 MB each) without removing them; the full disk surfaced as "flaky" test failures that were chased as timing bugs. Prevention: every test `mkdtemp` needs `after()` cleanup; on unexplained failures run `df -h` before debugging.
+- 2026-12-27: Pitfall: E2E asserted on UI text that exists only briefly (auto-collapsing cards) and passed 5/5 by luck. Prevention: assert settled end states, verify a flake fix with 8+ consecutive runs, and never add click retries.
+- 2026-12-27: Pitfall: Issue briefs claimed a linked PR was open when it was already merged. Prevention: check `gh pr view <n> --json state` and the code on `main` before planning from an issue brief.
 - 2026-12-27: Pitfall: Tests needing a locally installed agent binary passed locally but failed on CI runners without it. Prevention: Gate real-binary tests on a version probe and run `gh pr checks` before reporting green.
 - 2026-12-26: Pitfall: Enabling an external-origin UI did not enable a separate same-origin proxy route. Prevention: For origin-support changes, trace and test every browser API path through its own origin guard behind the test proxy.
 - 2026-12-26: Pitfall: Empty-state picker gating hid add/manage actions when no targets were configured. Prevention: Keep management available independently of selection availability; verify the fresh-install empty state in a real browser.
