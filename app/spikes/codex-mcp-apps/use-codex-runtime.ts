@@ -11,10 +11,9 @@ import {
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Approval } from "@/lib/agent/codex-app-server-spike/approvals";
 import type { Poll } from "@/lib/agent/codex-app-server-spike/gateway";
 import type { Part } from "@/lib/agent/codex-app-server-spike/turn";
-import { isRunning, project, type View } from "./projection";
+import { applyPoll, isRunning, project, type View } from "./projection";
 
 const ENDPOINT = "/api/spikes/codex-mcp-apps";
 const POLL_MS = 500;
@@ -23,7 +22,10 @@ const call = (token: string | undefined, body: unknown, keepalive = false) =>
   fetch(ENDPOINT, {
     method: "POST",
     keepalive,
-    headers: { "content-type": "application/json", ...(token ? { "x-spike-session": token } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { "x-spike-session": token } : {}),
+    },
     body: JSON.stringify(body),
   });
 
@@ -78,19 +80,13 @@ export function useCodexRuntime(fixture: boolean) {
     const timer = setInterval(() => {
       void call(token, { method: "session/poll" })
         .then((res) => json<Poll>(res))
-        .then((poll) =>
-          setView((prev) => ({
-            ...prev,
-            poll,
-            seen: [
-              ...prev.seen,
-              ...poll.approvals.filter((a: Approval) => !prev.seen.some((s) => s.id === a.id)),
-            ],
-          })),
-        )
+        .then((poll) => setView((prev) => applyPoll(prev, poll)))
         .catch((e: Error) => {
           clearInterval(timer);
-          setView((prev) => ({ ...prev, error: `Codex session ended: ${e.message}` }));
+          setView((prev) => ({
+            ...prev,
+            error: `Codex session ended: ${e.message}`,
+          }));
         });
     }, POLL_MS);
     window.addEventListener("pagehide", end);
@@ -121,7 +117,11 @@ export function useCodexRuntime(fixture: boolean) {
   const onRespondToToolApproval = useCallback(async (opts: RespondToToolApprovalOptions) => {
     const decision = opts.approved ? "accept" : "decline";
     await json(
-      await call(tokenRef.current, { method: "approval/resolve", id: opts.approvalId, decision }),
+      await call(tokenRef.current, {
+        method: "approval/resolve",
+        id: opts.approvalId,
+        decision,
+      }),
     );
     setView((prev) => ({
       ...prev,

@@ -122,7 +122,9 @@ const positiveLeg = async () => {
     await frame.locator("#secret").click();
     await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
     assert.equal(await allow.count(), 0, "invisible tool raises no approval");
-    await page.screenshot({ path: `${shots}/issue-148-codex-thread-fixture.png` });
+    await page.screenshot({
+      path: `${shots}/issue-148-codex-thread-fixture.png`,
+    });
     const methods = requests.map((body) => JSON.parse(body).method);
     assert.ok(methods.includes("mcp-apps/read-resource"));
     assert.equal(methods.filter((m) => m === "tools/call").length, 3);
@@ -255,7 +257,9 @@ const authLeg = async () => {
     // Codex's own approval for the model's call must reach the user, not be auto-answered
     await allow.waitFor({ timeout: 120_000 }).catch(async (error) => {
       await mkdir(".playwright-mcp", { recursive: true });
-      await page.screenshot({ path: ".playwright-mcp/issue-148-real-turn-failure.png" });
+      await page.screenshot({
+        path: ".playwright-mcp/issue-148-real-turn-failure.png",
+      });
       throw error;
     });
     await allow.click();
@@ -265,19 +269,8 @@ const authLeg = async () => {
     await page.getByText('Allow this app to run tool "increment"').waitFor();
     await allow.click();
     await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
-    // The Thread can re-mount the app iframe once the approval settles (follow-up), so retry the click.
-    for (let attempt = 0; ; attempt += 1) {
-      await frame.locator("#secret").click();
-      const denied = await out
-        .getByText("secret:denied")
-        .waitFor({ timeout: 10_000 })
-        .then(
-          () => true,
-          () => false,
-        );
-      if (denied) break;
-      assert.ok(attempt < 3, "secret tool never reported denied");
-    }
+    await frame.locator("#secret").click();
+    await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
     await mkdir(".playwright-mcp", { recursive: true });
     await page.screenshot({
       path: ".playwright-mcp/issue-148-codex-thread-real-turn.png",

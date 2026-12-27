@@ -48,7 +48,12 @@ const outcomePart = (view: View): Content[] => {
   if (turn?.status !== "done" || turn.part) return [];
   const outcome = turn.outcome;
   if (!outcome.toolStatus)
-    return [{ type: "text", text: `Codex turn ${outcome.turnStatus}: no MCP App was shown.` }];
+    return [
+      {
+        type: "text",
+        text: `Codex turn ${outcome.turnStatus}: no MCP App was shown.`,
+      },
+    ];
   return [
     {
       type: "tool-call",
@@ -78,10 +83,19 @@ const status = (view: View): NonNullable<ThreadMessageLike["status"]> =>
       ? { type: "running" }
       : { type: "complete", reason: "stop" };
 
+// Each poll is freshly parsed JSON. The app part is adopted once and then kept by reference: the MCP App
+// bridge re-sends the tool result to the iframe whenever the result's identity changes, which would
+// overwrite the app's own state on every poll.
+export const applyPoll = (prev: View, poll: Poll): View => ({
+  ...prev,
+  poll,
+  part: prev.part ?? (poll.turn?.status === "done" ? poll.turn.part : undefined),
+  seen: [...prev.seen, ...poll.approvals.filter((a) => !prev.seen.some((s) => s.id === a.id))],
+});
+
 // Model-initiated approvals come before the app they gate; app-initiated ones come after it.
 export const project = (view: View): ThreadMessageLike[] => {
-  const turn = view.poll?.turn;
-  const part = view.part ?? (turn?.status === "done" ? turn.part : undefined);
+  const part = view.part;
   const before = view.seen.filter((item) => item.kind === "elicitation");
   const after = view.seen.filter((item) => item.kind !== "elicitation");
   const content: Content[] = [
@@ -93,7 +107,14 @@ export const project = (view: View): ThreadMessageLike[] => {
   return [
     ...(view.prompt ? [{ id: "user", role: "user" as const, content: view.prompt }] : []),
     ...(content.length > 0
-      ? [{ id: "assistant", role: "assistant" as const, content, status: status(view) }]
+      ? [
+          {
+            id: "assistant",
+            role: "assistant" as const,
+            content,
+            status: status(view),
+          },
+        ]
       : []),
   ];
 };

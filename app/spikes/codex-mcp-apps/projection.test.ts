@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isRunning, project, type View } from "./projection";
+import { applyPoll, isRunning, project, type View } from "./projection";
 
 type Loose = {
   approval?: { id?: string; approved?: boolean; resolution?: string };
@@ -45,7 +45,10 @@ describe("codex thread projection", () => {
       poll: { approvals: [elicitation], turn: { status: "running" } },
     };
     const assistant = project(view)[1];
-    assert.deepEqual(assistant?.status, { type: "requires-action", reason: "tool-calls" });
+    assert.deepEqual(assistant?.status, {
+      type: "requires-action",
+      reason: "tool-calls",
+    });
     assert.equal(parts(assistant)[0]?.approval?.id, "a1");
     assert.equal(parts(assistant)[0]?.result, undefined);
     assert.equal(isRunning(view), true);
@@ -90,12 +93,48 @@ describe("codex thread projection", () => {
       output: { content: [] },
     };
     const first = parts(project({ ...base, part })[0])[0];
-    assert.deepEqual(first?.mcp, { app: { resourceUri: "ui://x", serverId: "fixture" } });
+    assert.deepEqual(first?.mcp, {
+      app: { resourceUri: "ui://x", serverId: "fixture" },
+    });
     assert.deepEqual(first?.result, { content: [] });
   });
 
   it("says so when no tool and no app appeared", () => {
     const text = parts(project({ ...base, prompt: "x", ...finished(undefined) })[1])[0]?.text;
     assert.match(String(text), /no MCP App was shown/);
+  });
+
+  it("keeps the app part's identity across later polls so the iframe is not re-notified", () => {
+    const part = {
+      toolCallId: "t",
+      toolName: "show_counter",
+      serverId: "fixture",
+      resourceUri: "ui://x",
+      text: "[]",
+      output: { content: [] },
+    };
+    const poll = () => ({
+      approvals: [],
+      turn: { ...finished(undefined).poll.turn, part: structuredClone(part) },
+    });
+    const first = applyPoll(base, poll());
+    const second = applyPoll(first, poll());
+    assert.equal(first.part?.toolCallId, "t");
+    assert.equal(second.part, first.part);
+    const output = parts(project({ ...second, prompt: "x" })[1])[0]?.result;
+    assert.equal(output, first.part?.output);
+    assert.equal(parts(project(applyPoll(base, { approvals: [], turn: undefined }))[0]).length, 0);
+  });
+
+  it("accumulates seen approvals once, in arrival order", () => {
+    const next = applyPoll(applyPoll(base, { approvals: [elicitation], turn: undefined }), {
+      approvals: [elicitation],
+      turn: undefined,
+    });
+    assert.deepEqual(
+      next.seen.map((a) => a.id),
+      ["a1"],
+    );
+    assert.equal(next.part, undefined);
   });
 });
