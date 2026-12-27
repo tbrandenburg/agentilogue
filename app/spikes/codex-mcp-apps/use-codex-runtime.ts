@@ -116,17 +116,23 @@ export function useCodexRuntime(fixture: boolean) {
   }, []);
   const onRespondToToolApproval = useCallback(async (opts: RespondToToolApprovalOptions) => {
     const decision = opts.approved ? "accept" : "decline";
-    await json(
-      await call(tokenRef.current, {
-        method: "approval/resolve",
-        id: opts.approvalId,
-        decision,
-      }),
-    );
-    setView((prev) => ({
-      ...prev,
-      answers: new Map(prev.answers).set(opts.approvalId, opts.approved),
-    }));
+    // Record the user's own answer first: a poll that lands between the server resolving and this
+    // response returning would otherwise see the approval vanish and render it as expired.
+    const setAnswer = (answers: ReadonlyMap<string, boolean>, answer?: boolean) => {
+      const next = new Map(answers);
+      if (answer === undefined) next.delete(opts.approvalId);
+      else next.set(opts.approvalId, answer);
+      return next;
+    };
+    setView((prev) => ({ ...prev, answers: setAnswer(prev.answers, opts.approved) }));
+    try {
+      await json(
+        await call(tokenRef.current, { method: "approval/resolve", id: opts.approvalId, decision }),
+      );
+    } catch (error) {
+      setView((prev) => ({ ...prev, answers: setAnswer(prev.answers) }));
+      throw error;
+    }
   }, []);
 
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({

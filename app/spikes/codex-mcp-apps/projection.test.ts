@@ -137,4 +137,34 @@ describe("codex thread projection", () => {
     );
     assert.equal(next.part, undefined);
   });
+
+  it("keeps the user's answer as the receipt when a later poll omits the approval", () => {
+    const pending = applyPoll(base, { approvals: [elicitation], turn: undefined });
+    const answered = { ...pending, answers: new Map([["a1", false]]) };
+    const after = applyPoll(answered, { approvals: [], turn: undefined });
+    const content = parts(project(after)[0])[0];
+    assert.equal(content?.approval?.approved, false);
+    assert.equal(content?.approval?.resolution, undefined);
+    assert.equal(content?.result, "Not approved");
+    assert.deepEqual(
+      after.seen.map((a) => a.id),
+      ["a1"],
+    );
+    const approved = applyPoll(
+      { ...pending, answers: new Map([["a1", true]]) },
+      {
+        approvals: [],
+        turn: undefined,
+      },
+    );
+    assert.equal(parts(project(approved)[0])[0]?.result, "Approved");
+  });
+
+  it("reports expired only when an approval vanishes without a user answer", () => {
+    const pending = applyPoll(base, { approvals: [elicitation], turn: undefined });
+    const gone = parts(project(applyPoll(pending, { approvals: [], turn: undefined }))[0])[0];
+    assert.equal(gone?.approval?.resolution, "expired");
+    assert.equal(gone?.approval?.approved, undefined);
+    assert.equal(gone?.approval?.id, "a1");
+  });
 });

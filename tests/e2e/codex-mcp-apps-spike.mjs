@@ -114,7 +114,22 @@ const positiveLeg = async () => {
     await deny.click();
     await out.getByText("inc:").waitFor({ timeout: 30_000 });
     assert.ok(!(await out.textContent()).includes('"count":1'), "denied call must not run");
-    await page.getByText("Not approved").waitFor();
+    // The receipt lives two collapsibles deep (tool group > tool card) that close once nothing needs
+    // action. Converge on the settled receipt: open whichever level is closed until "Denied" is rendered.
+    await page.waitForFunction(() => {
+      const leaf = [...document.querySelectorAll("*")].some(
+        (el) => el.children.length === 0 && el.textContent === "Denied",
+      );
+      if (leaf) return true;
+      const buttons = [...document.querySelectorAll("button[aria-expanded]")];
+      const groups = buttons.filter((b) => /tool call/.test(b.textContent ?? ""));
+      const cards = buttons.filter((b) => /Used tool: increment/.test(b.textContent ?? ""));
+      const closed = [groups.at(-1), cards.at(-1)].find(
+        (b) => b?.getAttribute("aria-expanded") === "false",
+      );
+      closed?.click();
+      return false;
+    });
     await frame.locator("#inc").click();
     await allow.click();
     await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
