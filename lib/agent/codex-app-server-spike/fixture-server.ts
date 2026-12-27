@@ -34,6 +34,12 @@ const tools = [
     inputSchema: { type: "object", properties: {} },
     _meta: { ui: { visibility: ["model"] } },
   },
+  {
+    name: "slow_wait",
+    description: "Waits 20 seconds, then returns (cancellation probe)",
+    inputSchema: { type: "object", properties: {} },
+    _meta: { ui: { visibility: ["model"] } },
+  },
 ];
 
 let count = 0;
@@ -67,6 +73,13 @@ const handle = (msg: {
         },
       ],
     });
+  if (msg.method === "tools/call" && msg.params?.name === "slow_wait") {
+    const id = msg.id;
+    return void setTimeout(
+      () => result(id, { content: [{ type: "text", text: "waited" }] }),
+      20_000,
+    );
+  }
   if (msg.method === "tools/call") {
     count += msg.params?.name === "increment" ? (msg.params.arguments?.by ?? 1) : 0;
     return result(msg.id, {

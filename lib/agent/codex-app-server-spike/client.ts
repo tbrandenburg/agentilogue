@@ -6,6 +6,10 @@ export type RpcClient = {
   close: () => void;
   /** Methods of server-initiated requests (e.g. approvals) that were answered with an error. */
   rejectedServerRequests: string[];
+  /** Observe notifications; returns unsubscribe. */
+  subscribe: (listener: (method: string, params: unknown) => void) => () => void;
+  /** Answer server-initiated requests (e.g. approvals); unset or throwing => JSON-RPC error. */
+  setServerRequestHandler: (handler: ServerRequestHandler | undefined) => void;
 };
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
@@ -21,21 +25,26 @@ const parseLine = (line: string): unknown => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+export type ServerRequestHandler = (method: string, params: unknown) => unknown;
+
 export type CodexAppServerOptions = {
   executable?: string;
   codexHome: string;
   timeoutMs?: number;
   onExit?: () => void;
+  /** Override HOME for the child (keeps it out of the real user profile). */
+  homeDir?: string;
 };
 
 const ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "TMPDIR"] as const;
-const minimalEnv = (codexHome: string): NodeJS.ProcessEnv => ({
+const minimalEnv = (codexHome: string, homeDir?: string): NodeJS.ProcessEnv => ({
   ...Object.fromEntries(
     ENV_ALLOWLIST.flatMap((key) => {
       const value = process.env[key];
       return value === undefined ? [] : [[key, value]];
     }),
   ),
+  ...(homeDir ? { HOME: homeDir } : {}),
   CODEX_HOME: codexHome,
   NODE_ENV: process.env.NODE_ENV,
 });
@@ -43,10 +52,12 @@ const minimalEnv = (codexHome: string): NodeJS.ProcessEnv => ({
 // Minimal newline-delimited JSON-RPC over `codex app-server` stdio. Not an MCP client.
 export const spawnCodexAppServer = async (options: CodexAppServerOptions): Promise<RpcClient> => {
   const child = spawn(options.executable ?? "codex", ["app-server"], {
-    env: minimalEnv(options.codexHome),
+    env: minimalEnv(options.codexHome, options.homeDir),
     stdio: ["pipe", "pipe", "ignore"],
   });
   const rejectedServerRequests: string[] = [];
+  const listeners = new Set<(method: string, params: unknown) => void>();
+  let serverHandler: ServerRequestHandler | undefined;
   const pending = new Map<number, Pending>();
   let next = 0;
   let closed = false;
@@ -64,12 +75,22 @@ export const spawnCodexAppServer = async (options: CodexAppServerOptions): Promi
     const message = parseLine(line);
     if (!isRecord(message)) return;
     if (message.id !== undefined && typeof message.method === "string") {
-      rejectedServerRequests.push(message.method);
-      const reply = {
-        id: message.id,
-        error: { code: -32601, message: "client does not handle requests" },
-      };
-      child.stdin.write(`${JSON.stringify(reply)}\n`);
+      try {
+        if (!serverHandler) throw new Error("client does not handle requests");
+        child.stdin.write(
+          `${JSON.stringify({ id: message.id, result: serverHandler(message.method, message.params) })}\n`,
+        );
+      } catch (error) {
+        rejectedServerRequests.push(message.method);
+        const text = error instanceof Error ? error.message : "rejected";
+        child.stdin.write(
+          `${JSON.stringify({ id: message.id, error: { code: -32601, message: text } })}\n`,
+        );
+      }
+      return;
+    }
+    if (typeof message.method === "string" && message.id === undefined) {
+      for (const listener of listeners) listener(message.method, message.params);
       return;
     }
     if (typeof message.id !== "number") return;
@@ -98,5 +119,13 @@ export const spawnCodexAppServer = async (options: CodexAppServerOptions): Promi
     capabilities: null,
   });
   child.stdin.write(`${JSON.stringify({ method: "initialized" })}\n`);
-  return { request, rejectedServerRequests, close: () => (child.kill(), failAll("closed")) };
+  return {
+    request,
+    rejectedServerRequests,
+    subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+    setServerRequestHandler: (handler) => {
+      serverHandler = handler;
+    },
+    close: () => (child.kill(), failAll("closed")),
+  };
 };

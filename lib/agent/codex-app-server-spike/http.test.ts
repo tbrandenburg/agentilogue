@@ -5,6 +5,9 @@ import type { McpAppsGateway } from "./gateway";
 import { Denied } from "./gateway";
 
 const gateway: McpAppsGateway = {
+  runTurn: async () => {
+    throw new Error("must not be reached");
+  },
   start: async () => {
     throw new Error("must not be reached");
   },
@@ -41,4 +44,16 @@ it("rejects cross-origin callers and unknown sessions, and passes only the allow
   assert.equal((await handler(post(local))).status, 403);
   assert.equal((await handler(post({ ...local, "x-spike-session": "other" }))).status, 403);
   assert.equal((await handler(post({ ...local, "x-spike-session": "good" }))).status, 200);
+});
+
+it("keeps the real-model turn endpoint off, without spawning the gateway, unless an auth source is configured", async () => {
+  let built = 0;
+  const handler = createSpikeHandler(
+    async () => (built++, gateway),
+    () => true,
+  );
+  assert.equal(process.env.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE, undefined);
+  const response = await handler(post(local, { method: "spike/turn", decision: "accept" }));
+  assert.equal(response.status, 404);
+  assert.equal(built, 0);
 });

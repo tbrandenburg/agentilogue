@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { openSync } from "node:fs";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
@@ -23,9 +23,11 @@ const findPort = async () => {
   return port;
 };
 
-const startServer = async (name, script, flagOn) => {
+const startServer = async (name, script, flagOn, extraEnv = {}) => {
   const port = await findPort();
-  const env = { ...process.env };
+  const env = { ...process.env, ...extraEnv };
+  // only the real-model leg may see credential settings
+  if (!extraEnv.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE) delete env.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE;
   if (flagOn) env[FLAG] = "1";
   else delete env[FLAG];
   const log = openSync(join(logDir, `${name}.log`), "w");
@@ -108,6 +110,54 @@ const positiveLeg = async () => {
   }
 };
 
+// Opt-in: real authenticated Codex turn. The credential file is copied (never read) by the server
+// into a mkdtemp 0700 dir that this script creates and deletes in `finally`.
+const authLeg = async () => {
+  const source = process.env.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE;
+  if (process.env.AGENTILOGUE_SPIKE_CODEX_AUTH_E2E !== "1" || !source) {
+    console.log(
+      "SKIP real-model leg: set AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1 and AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE",
+    );
+    return;
+  }
+  const root = await mkdtemp("/tmp/opencode/codex-spike-auth-e2e-");
+  await chmod(root, 0o700);
+  let dev;
+  let browser;
+  try {
+    dev = await startServer("dev-auth", "dev", true, {
+      AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE: source,
+      AGENTILOGUE_SPIKE_CODEX_DIR: root,
+      AGENTILOGUE_SPIKE_CODEX_MODEL: process.env.AGENTILOGUE_SPIKE_CODEX_MODEL ?? "gpt-5.6-luna",
+    });
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    const methods = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/spikes/codex-mcp-apps"))
+        methods.push(JSON.parse(req.postData()).method);
+    });
+    await page.goto(`${dev.base}/spikes/codex-mcp-apps?mode=turn`);
+    const frame = page.frameLocator("iframe").first();
+    const out = frame.locator("#out");
+    await out.getByText('result:{"count":0,"tool":"show_counter"}').waitFor({ timeout: 120_000 });
+    await frame.locator("#inc").click();
+    await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
+    await frame.locator("#secret").click();
+    await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
+    await mkdir(".playwright-mcp", { recursive: true });
+    await page.screenshot({ path: ".playwright-mcp/issue-143-codex-real-turn.png" });
+    assert.ok(methods.includes("spike/turn") && !methods.includes("spike/start"));
+    assert.equal(methods.filter((m) => m === "tools/call").length, 2);
+    console.log("PASS real-model leg", methods.join(","));
+  } finally {
+    await browser?.close();
+    dev?.stop();
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  }
+};
+
 const negativeLeg = async () => {
   const build = spawnSync("bun", ["run", "build"], {
     env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== FLAG)),
@@ -126,4 +176,5 @@ const negativeLeg = async () => {
 };
 
 await positiveLeg();
+await authLeg();
 await negativeLeg();

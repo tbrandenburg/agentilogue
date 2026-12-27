@@ -118,8 +118,7 @@ describe("native Codex App Server MCP Apps gateway", { skip: !hasCodex }, () => 
 
   it("invalidates the token and reports when unsubscribe fails", async () => {
     const failing: RpcClient = {
-      rejectedServerRequests: [],
-      close: () => {},
+      ...rpc,
       request: async (method, params) => {
         if (method === "thread/unsubscribe") throw new Error("boom");
         return rpc.request(method, params);

@@ -90,16 +90,29 @@ export function Demo() {
   const [started, setStarted] = useState<Started>();
   const [error, setError] = useState<string>();
   useEffect(() => {
+    let cancelled = false;
+    const realTurn = new URLSearchParams(window.location.search).get("mode") === "turn";
     void fetch(ENDPOINT, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ method: "spike/start" }),
+      body: JSON.stringify(
+        realTurn ? { method: "spike/turn", decision: "accept" } : { method: "spike/start" },
+      ),
     })
       .then((res) =>
         res.ok ? (res.json() as Promise<Started>) : Promise.reject(new Error(String(res.status))),
       )
-      .then(setStarted)
-      .catch((cause: Error) => setError(cause.message));
+      .then((body) => {
+        if (cancelled) return;
+        if (!realTurn) return setStarted(body as Started);
+        const turn = body as { start?: Started };
+        if (turn.start) setStarted(turn.start);
+        else setError("turn produced no completed MCP App tool call");
+      })
+      .catch((cause: Error) => !cancelled && setError(cause.message));
+    return () => {
+      cancelled = true;
+    };
   }, []);
   if (error) return <p>spike failed: {error}</p>;
   if (!started) return <p>starting…</p>;
