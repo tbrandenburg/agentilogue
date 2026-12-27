@@ -87,6 +87,7 @@ See [ADR 0001](docs/decisions/0001-agent-integration-lanes.md) for the accepted 
 
 ## Lessons Learned
 
+- 2026-12-27: Pitfall: Tests needing a locally installed agent binary passed locally but failed on CI runners without it. Prevention: Gate real-binary tests on a version probe and run `gh pr checks` before reporting green.
 - 2026-12-26: Pitfall: Enabling an external-origin UI did not enable a separate same-origin proxy route. Prevention: For origin-support changes, trace and test every browser API path through its own origin guard behind the test proxy.
 - 2026-12-26: Pitfall: Empty-state picker gating hid add/manage actions when no targets were configured. Prevention: Keep management available independently of selection availability; verify the fresh-install empty state in a real browser.
 - 2026-12-20: Pitfall: A fresh worktree reused stale `node_modules`, so a subagent reported typecheck errors in untouched files. Prevention rule/countermeasure: run `bun install --frozen-lockfile` in every new worktree before validating; re-run failing gates in the coordinator before accepting a subagent's claim.

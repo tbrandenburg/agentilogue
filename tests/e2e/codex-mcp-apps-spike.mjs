@@ -1,0 +1,202 @@
+// Real-browser proof for the disabled-by-default Codex App Server MCP Apps spike (issue #143).
+// Leg 1 (flag on, next dev): inline render + app tool call. Leg 3 (flag unset, next build + next start): the
+// spike routes are absent from the build and return 404.
+// Starts its own servers on free ports and a real `codex app-server`; needs no model auth.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { openSync } from "node:fs";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import { createCredentialHome } from "../../lib/agent/codex-app-server-spike/credential-home.ts";
+
+const FLAG = "AGENTILOGUE_SPIKE_CODEX_MCP_APPS";
+const logDir = await mkdtemp("/tmp/opencode/codex-spike-e2e-");
+console.log(`server logs: ${logDir}`);
+
+const findPort = async () => {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const port = server.address().port;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+};
+
+const startServer = async (name, script, flagOn, extraEnv = {}) => {
+  const port = await findPort();
+  const env = { ...process.env, ...extraEnv };
+  // credential settings never reach the servers; only the real-model leg gets REAL_TURN + a prepared DIR
+  delete env.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE;
+  if (!extraEnv.AGENTILOGUE_SPIKE_CODEX_REAL_TURN) {
+    delete env.AGENTILOGUE_SPIKE_CODEX_REAL_TURN;
+    delete env.AGENTILOGUE_SPIKE_CODEX_DIR;
+  }
+  if (flagOn) env[FLAG] = "1";
+  else delete env[FLAG];
+  const log = openSync(join(logDir, `${name}.log`), "w");
+  const child = spawn("bun", ["run", script, "--", "--port", String(port)], {
+    env,
+    stdio: ["ignore", log, log],
+    detached: true,
+  });
+  const base = `http://127.0.0.1:${port}`;
+  const stop = () => {
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  };
+  for (let i = 0; i < 120; i += 1) {
+    if (
+      await fetch(base).then(
+        () => true,
+        () => false,
+      )
+    )
+      return { base, stop };
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  stop();
+  throw new Error(`${name} server never became ready; see ${join(logDir, `${name}.log`)}`);
+};
+
+const post = (base, body) =>
+  fetch(`${base}/api/spikes/codex-mcp-apps`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: base },
+    body: JSON.stringify(body),
+  });
+
+const stops = [];
+const stopAll = () => stops.forEach((stop) => stop());
+process.on("exit", stopAll);
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+])
+  process.on(signal, () => process.exit(code));
+
+const positiveLeg = async () => {
+  const dev = await startServer("dev", "dev", true);
+  stops.push(dev.stop);
+  const browser = await chromium.launch();
+  try {
+    const shots = ".playwright-mcp";
+    await mkdir(shots, { recursive: true });
+    const page = await browser.newPage();
+    const requests = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/spikes/codex-mcp-apps")) requests.push(req.postData());
+    });
+    await page.goto(`${dev.base}/spikes/codex-mcp-apps`);
+    const out = page.frameLocator("iframe").first().locator("#out");
+    const frame = page.frameLocator("iframe").first();
+    await out.getByText('result:{"count":0,"tool":"show_counter"}').waitFor({ timeout: 90_000 });
+    await frame.locator("#inc").click();
+    await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
+    await frame.locator("#secret").click();
+    await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
+    await page.screenshot({ path: `${shots}/issue-143-codex-mcp-app.png` });
+    const methods = requests.map((body) => JSON.parse(body).method);
+    // dev StrictMode may start/load twice
+    assert.ok(methods.includes("mcp-apps/read-resource"));
+    assert.equal(methods.filter((m) => m === "tools/call").length, 2);
+    assert.deepEqual(
+      methods.filter((m) => !["spike/start", "mcp-apps/read-resource", "tools/call"].includes(m)),
+      [],
+    );
+    assert.equal(await page.getByTestId("tool-part").count(), 1);
+    const noToken = await post(dev.base, {
+      method: "tools/call",
+      params: { name: "increment", serverId: "fixture" },
+    });
+    assert.equal(noToken.status, 403);
+    console.log("PASS flag-on dev leg", methods.join(","));
+  } finally {
+    await browser.close();
+    dev.stop();
+  }
+};
+
+// Opt-in: real authenticated Codex turn. The credential file is copied (never read) by the server
+// once into a 0700 mkdtemp dir (credential-home.ts) removed on exit, SIGINT/SIGTERM and errors.
+// Set AGENTILOGUE_SPIKE_CODEX_HOLD=1 to pause 60s inside that window (used to test signal cleanup).
+const authLeg = async () => {
+  const source = process.env.AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE;
+  if (process.env.AGENTILOGUE_SPIKE_CODEX_AUTH_E2E !== "1" || !source) {
+    console.log(
+      "SKIP real-model leg: set AGENTILOGUE_SPIKE_CODEX_AUTH_E2E=1 and AGENTILOGUE_SPIKE_CODEX_AUTH_SOURCE",
+    );
+    return;
+  }
+  const creds = createCredentialHome(source, stopAll);
+  let dev;
+  let browser;
+  try {
+    dev = await startServer("dev-auth", "dev", true, {
+      AGENTILOGUE_SPIKE_CODEX_REAL_TURN: "1",
+      AGENTILOGUE_SPIKE_CODEX_DIR: creds.root,
+      AGENTILOGUE_SPIKE_CODEX_MODEL: process.env.AGENTILOGUE_SPIKE_CODEX_MODEL ?? "gpt-5.6-luna",
+    });
+    stops.push(dev.stop);
+    if (process.env.AGENTILOGUE_SPIKE_CODEX_HOLD === "1") {
+      console.log(`HOLDING ${creds.root}`);
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
+    }
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    const methods = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/spikes/codex-mcp-apps"))
+        methods.push(JSON.parse(req.postData()).method);
+    });
+    await page.goto(`${dev.base}/spikes/codex-mcp-apps?mode=turn`);
+    const frame = page.frameLocator("iframe").first();
+    const out = frame.locator("#out");
+    await out.getByText('result:{"count":0,"tool":"show_counter"}').waitFor({ timeout: 120_000 });
+    await frame.locator("#inc").click();
+    await out.getByText('inc:{"count":1,"tool":"increment"}').waitFor({ timeout: 30_000 });
+    await frame.locator("#secret").click();
+    await out.getByText("secret:denied").waitFor({ timeout: 30_000 });
+    await mkdir(".playwright-mcp", { recursive: true });
+    await page.screenshot({ path: ".playwright-mcp/issue-143-codex-real-turn.png" });
+    assert.ok(methods.includes("spike/turn") && !methods.includes("spike/start"));
+    assert.equal(methods.filter((m) => m === "tools/call").length, 2);
+    console.log("PASS real-model leg", methods.join(","));
+  } finally {
+    await browser?.close();
+    dev?.stop();
+    creds.remove();
+  }
+};
+
+const negativeLeg = async () => {
+  // stale dev-generated route types would reference the spike files that this build does not discover
+  await rm(".next/dev", { recursive: true, force: true });
+  const build = spawnSync("bun", ["run", "build"], {
+    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== FLAG)),
+    encoding: "utf8",
+  });
+  assert.equal(build.status, 0, `build failed:\n${build.stdout}\n${build.stderr}`);
+  assert.ok(
+    !build.stdout.includes("spikes/codex-mcp-apps"),
+    "spike routes must not be in the build",
+  );
+  const prod = await startServer("start", "start", false);
+  stops.push(prod.stop);
+  try {
+    assert.equal((await fetch(`${prod.base}/spikes/codex-mcp-apps`)).status, 404);
+    assert.equal((await post(prod.base, { method: "spike/start" })).status, 404);
+    console.log("PASS flag-unset build lists no spike routes; page and API return 404");
+  } finally {
+    prod.stop();
+  }
+};
+
+await positiveLeg();
+await authLeg();
+await negativeLeg();
