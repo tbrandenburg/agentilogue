@@ -63,7 +63,10 @@ export function resolveModelEffort(
   modelId: string | undefined,
   effort: string | undefined,
 ): string | undefined {
-  return resolveEffort(getModelEfforts(models.find((m) => m.id === modelId)), effort);
+  return resolveEffort(
+    getModelEfforts(models.find((m) => m.id === modelId)),
+    effort,
+  );
 }
 
 export function useControllableState<T>({
@@ -109,7 +112,8 @@ type ModelSelectorContextValue = {
   setOpen: (open: boolean) => void;
 };
 
-export const ModelSelectorContext = createContext<ModelSelectorContextValue | null>(null);
+export const ModelSelectorContext =
+  createContext<ModelSelectorContextValue | null>(null);
 
 export type ModelSelectorStateProps = {
   models: readonly ModelOption[];
@@ -167,7 +171,17 @@ export function useModelSelectorState({
       open: open ?? false,
       setOpen,
     }),
-    [models, value, setValue, selectedModel, efforts, activeEffort, setEffort, open, setOpen],
+    [
+      models,
+      value,
+      setValue,
+      selectedModel,
+      efforts,
+      activeEffort,
+      setEffort,
+      open,
+      setOpen,
+    ],
   );
 
   return { open, setOpen, contextValue };
@@ -176,7 +190,9 @@ export function useModelSelectorState({
 export function useModelSelectorContext() {
   const ctx = useContext(ModelSelectorContext);
   if (!ctx) {
-    throw new Error("ModelSelector sub-components must be used within ModelSelector.Root");
+    throw new Error(
+      "ModelSelector sub-components must be used within ModelSelector.Root",
+    );
   }
   return ctx;
 }
@@ -228,7 +244,9 @@ export function useLazyFlipSide<TSide extends string>(
       }
       const current = node.getAttribute("data-side");
       const hasFlipped =
-        preferredRef.current !== undefined && current !== null && current !== preferredRef.current;
+        preferredRef.current !== undefined &&
+        current !== null &&
+        current !== preferredRef.current;
       if (hasFlipped) {
         setSide(current as TSide);
         return;

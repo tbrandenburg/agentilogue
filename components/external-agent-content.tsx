@@ -3,11 +3,11 @@
 import type { FileMessagePartComponent, ImageMessagePartComponent } from "@assistant-ui/react";
 import type { ComponentProps } from "react";
 import { ExternalLinkIcon } from "lucide-react";
-import { File, getFileHref } from "@/components/assistant-ui/elements/file";
-import { Image } from "@/components/assistant-ui/elements/image";
-import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
-import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback.aui";
-import { canPreload, safeHref } from "@/components/assistant-ui/utils/href";
+import { File, getFileHref } from "@/components/assistant-ui/upstream/elements/file";
+import { Image } from "@/components/assistant-ui/upstream/elements/image";
+import { MarkdownText } from "@/components/assistant-ui/upstream/elements/markdown-text";
+import { ToolFallback } from "@/components/assistant-ui/upstream/elements/tool-fallback.aui";
+import { canPreload, safeHref } from "@/components/assistant-ui/upstream/utils/href";
 import { TOOL_CARD_MEDIA_TYPE, decodeToolCard } from "@/lib/a2a-tool-calls";
 
 // Unlike trusted local replies, external agent content must not load even relative

@@ -2,38 +2,40 @@
 
 > **Retirement note (2026-12-26):** Historical native OpenCode adapter and SDK upgrade evidence below describes a retired integration ([#119](https://github.com/tbrandenburg/agentilogue/issues/119)); those packages are no longer dependencies and are not setup guidance.
 
-Copied-source drift is checked offline by `bun run assistant-ui:drift-check`.
-The machine-readable baseline in [assistant-ui-source.json](assistant-ui-source.json)
-tracks 21 verified copied registry components and support helpers, including `attachment.aui.tsx`,
-`tool-fallback.aui.tsx`, and `model-selector.tsx`. The two session-control
-components are app-owned. Do not infer ownership from filenames or `.aui` suffixes:
-inventory each local element against the pinned registry source.
+Copied-source drift uses two existing gates: offline
+`bun run assistant-ui:drift-check` and online `make assistant-ui-upstream-check`.
+The immutable boundary is `components/assistant-ui/upstream/`: all 20 copied
+registry components/helpers plus the upstream `LICENSE` are listed in
+[assistant-ui-source.json](assistant-ui-source.json). The offline gate checks
+the complete directory inventory (unknown and missing files fail) and computes
+Git blob IDs from exact local bytes. It does not run or rewrite upstream code.
+Oxfmt excludes this directory so formatting cannot silently change vendored
+bytes.
 
-The check formats temporary copies with the repository's installed Oxfmt version
-and compares SHA-256 digests. It verifies local files against a reviewed digest
-and reports the pinned source path/blob; it does **not** fetch or independently
-compare upstream source in CI. It does not rewrite source files or access GitHub.
-Verify exact upstream blobs when explicitly refreshing the baseline, as described
-in the release procedure below.
+The patched `components/assistant-ui/elements/thread.aui.tsx` remains outside
+that boundary, alongside app-owned session controls. Its separate reviewed
+formatted digest, upstream blob/path, and approved patch rationales remain in the
+manifest. Thin compatibility re-exports beside Thread keep its imports and
+behavior unchanged while the canonical stock sources live in the immutable
+directory. `app/globals.css` is the app stylesheet, not a copied upstream
+stylesheet: it combines app theme rules and registry-declared CSS snippets,
+which do not have a standalone source-file blob to inventory.
 
-The copied baseline was refreshed from `assistant-ui/assistant-ui` at
-`@assistant-ui/react@0.15.40` (tag commit `49576871e4c83e55296ea9513da8532d8b50f76b`).
-The latest-release comparison subsequently identified changes in Thread and
-ToolFallback; those two files now track the `@assistant-ui/react@0.16.0` release
-at commit `de4584cd326dca5c022242d576d6ef37cf5aafa9`. The app-owned
-`AssistantText`, `AssistantImage`, and `AssistantFile` slots remain in Thread.
-Each manifest entry records its exact registry path and Git blob SHA. Do not
-refresh these files from the live registry or `main`.
+The baseline is `@assistant-ui/react@0.16.0` at commit
+`de4584cd326dca5c022242d576d6ef37cf5aafa9`. Each immutable file records its
+release source path and exact Git blob. The package version and manifest tag
+must agree; the online check also resolves the release tag to its pinned commit.
+Do not refresh these files from a live registry deployment or `main`.
 
 ## Released upstream blob comparison
 
-Run `make assistant-ui-upstream-check` to compare the manifest's Git blob hashes
-with the same paths at npm's latest stable `@assistant-ui/react` release tag.
-The PR check fails on changed or missing blobs (including formatting-only
-changes); a version bump with identical files passes. Review and update copied
-sources and manifest together when intentionally adopting a released change.
-The existing `bun run assistant-ui:drift-check` separately checks local copies.
-The maintainer must require `assistant-ui upstream diff` in main branch rules.
+Run `make assistant-ui-upstream-check` to compare both the pinned release and
+npm's latest stable `@assistant-ui/react` tag against every immutable and
+approved-exception source blob. The check fetches tags into a temporary Git
+repository, checks the pinned tag's commit identity, and fails on changed or
+missing blobs. It executes no upstream code and never replaces local files.
+The existing CI jobs keep the offline local-inventory/digest check and the
+online upstream comparison separate.
 
 The exact package baseline is `@assistant-ui/react@0.16.0`,
 `@assistant-ui/ai-sdk@0.0.26`, `@assistant-ui/react-markdown@0.14.31`, and
@@ -51,10 +53,11 @@ titles matched official thread metadata/list-item titles and restored after
 reload, with zero summarize requests or native HTTP 400 responses observed.
 The same-mount recovery failure and prior `0.2.29` evidence are retained in the
 [issue #34 report](spikes/2026-10-opencode-local-boundary-issue-34.md).
-`utils/href.ts` was refreshed from `@assistant-ui/react@0.15.44` (blob `da0010d3`, adds CSS background-image hardening); other copies remain at `0.15.40`.
-
-The copied inventory tracks the verified manifest blobs after formatting.
-Thread retains its approved app-owned content-slot patch.
+Thread retains its approved app-owned content-slot and explicit-navigation
+patches. The external-content patch is required because the pinned release does
+not provide drop-in Thread-level `AssistantText`, `AssistantImage`, or
+`AssistantFile` slots. Do not move those behaviors into upstream copies or
+change them as part of source-drift maintenance.
 The `0.15.40` refresh changed 11 of the former 19 copies (attachment.aui,
 follow-up-suggestions.aui, image, markdown-text, media-player, model-selector,
 reasoning.aui, surfaces, thread.aui, tool-fallback.aui, tool-group.aui) and adds
@@ -91,7 +94,7 @@ Resume and image-file rendering; the matching markdown copy needs the stable
 ## Released source versus live registry
 
 The immutable published release tag's registry source and definition are the
-source of truth for this refresh. At inspection, both
+source of truth for refreshes. At inspection, both
 `https://r.assistant-ui.com/thread.json` and its `/base/thread.json` variant
 declared `@assistant-ui/react@^0.15.30` and **lacked `ComposerExtra`**. Neither
 live JSON bundle matched the selected release tag; neither was consumed.
@@ -122,14 +125,27 @@ isolation checks; voice/dictation is not advertised by these runtimes. Repeat
 that gate on later upgrades. Do not restore a copied-Thread patch if the upstream
 slot layout fails it; report the narrow upstream regression.
 
-For each listed file, the manifest records the upstream path/blob and the
-formatted local digest. A digest mismatch reports the local path, expected and
-actual digests, upstream provenance, and approved patches.
+For immutable files, the manifest records the upstream path/blob and local
+bytes must match that blob exactly. For Thread, the manifest separately records
+the pinned source blob, reviewed formatted digest, and approved patch rationale.
 
 Issue #126 removes the project-configured welcome prompt and its explicit
 `ThreadPrimitive.Suggestions` rendering. assistant-ui provides the suggestion
-primitives and runtime API, but the welcome prompt was not an automatic surface
-of the pinned runtime.
+primitives and runtime API, but the pinned Thread unconditionally renders
+`ThreadPrimitive.Suggestions` for an empty thread with an empty composer. There
+is no welcome-only runtime switch: configuring an empty static suggestions list
+would take precedence over runtime suggestions and could suppress follow-ups.
+The app therefore retains this small Thread patch and keeps the separate
+`ThreadFollowupSuggestions` component, which renders runtime suggestions only
+after a non-empty thread is no longer running.
+
+The quiet-scrollbar patch also remains. The pinned Thread uses
+`overflow-y-scroll`, while this app uses `overflow-y-auto` and applies the
+subdued scrollbar color in `app/globals.css` on hover and focus. Thread-local
+scroll state reveals the thumb for 700 ms after scrolling; CSS can preserve the
+hover/focus behavior but cannot reproduce that post-scroll window without a
+state/event seam. Moving only the styling to CSS would not preserve the full
+behavior, so the current patch is retained rather than silently simplifying it.
 
 Session tabs, running-state reporting, the SessionControls provider/slot,
 ModelContextBridge, model catalog/validation, and RunTarget policy are
@@ -140,19 +156,18 @@ than patching copied source on a future upgrade.
 
 1. Check the desired published assistant-ui release and peer dependency ranges;
    do not use `main` or the live registry as the source baseline.
-2. Create a clean worktree, update exact package versions/overrides in a
-   dedicated change, and run `bun run setup`.
-3. Fetch the exact upstream commit for the explicit comparison step:
-   `git fetch --no-tags https://github.com/assistant-ui/assistant-ui.git <commit>`.
-   For every copied file, verify its manifest blob against
-   `git ls-tree <commit> <upstream-path>` and `git hash-object` of the exact
-   `git show <commit>:<upstream-path>` bytes. Compare those sources with local
-   files after formatting both with the pinned Oxfmt version. Review and explain
-   every functional difference; do not treat the local digest as proof of
-   upstream equivalence.
-4. Update the manifest's exact commit/path/blob for every verified copy. Reapply
-   only reviewed local functional patches and record their rationale/provenance.
-   Run `bun run assistant-ui:drift-check` to record the formatted local SHA-256.
-   CI remains offline and checks this reviewed digest only.
+2. Create a clean worktree and update exact package versions/overrides in a
+   dedicated change.
+3. Fetch the exact release tag. For every immutable file, verify the upstream
+   blob with `git ls-tree <tag> <upstream-path>` and install the exact bytes
+   from `git show <tag>:<upstream-path>` under
+   `components/assistant-ui/upstream/`. Keep Thread and app-owned files outside
+   that directory. If upstream behavior does not replace an approved Thread
+   patch, retain its rationale and reviewed digest.
+4. Update the manifest's release tag, commit, paths, and blob IDs together.
+   Run `bun run assistant-ui:drift-check`, then
+   `make assistant-ui-upstream-check`. The former is offline; the latter checks
+   the pinned commit and latest stable source in a temporary Git repository.
 5. Run `bun run format`, `bun run lint`, `bun run test`, `bun run typecheck`,
-   and `bun run build`, then validate the app's primary chat flow before merging.
+   and `bun run build`, then validate the app's primary chat flow and relevant
+   runtime lanes before merging.

@@ -59,72 +59,78 @@ export type ReasoningRootProps = Omit<
     onAnimationStart?: () => void;
   };
 
-const ReasoningRoot = forwardRef<HTMLDivElement, Omit<ReasoningRootProps, "ref">>(
-  function ReasoningRoot(
-    {
-      className,
-      variant,
-      open: controlledOpen,
-      onOpenChange: controlledOnOpenChange,
-      defaultOpen = false,
-      streaming,
-      onAnimationStart,
-      children,
-      ...props
-    },
-    ref,
-  ) {
-    const [initialOpen] = useState(defaultOpen);
-    const [userOpen, setUserOpen] = useState<boolean | null>(null);
-
-    const isControlled = controlledOpen !== undefined;
-    const isOpen = isControlled ? controlledOpen : (userOpen ?? (streaming || initialOpen));
-    const isPreview = streaming === true && isOpen;
-
-    const prevStreamingRef = useRef(streaming);
-    useIsomorphicLayoutEffect(() => {
-      if (prevStreamingRef.current === streaming) return;
-      prevStreamingRef.current = streaming;
-      // A streaming transition only animates the panel when the resting state
-      // is collapsed; with `defaultOpen` the disclosure stays open across it.
-      if (!isControlled && userOpen === null && !initialOpen) {
-        onAnimationStart?.();
-      }
-    }, [streaming, isControlled, userOpen, initialOpen, onAnimationStart]);
-
-    const handleOpenChange = useCallback(
-      (open: boolean) => {
-        onAnimationStart?.();
-        if (!isControlled) {
-          setUserOpen(open);
-        }
-        controlledOnOpenChange?.(open);
-      },
-      [onAnimationStart, isControlled, controlledOnOpenChange],
-    );
-
-    return (
-      <Collapsible
-        ref={ref}
-        data-slot="reasoning-root"
-        data-variant={variant}
-        open={isOpen}
-        onOpenChange={handleOpenChange}
-        className={cn("group/reasoning-root", reasoningVariants({ variant, className }))}
-        style={
-          {
-            "--animation-duration": `${ANIMATION_DURATION}ms`,
-          } as React.CSSProperties
-        }
-        {...props}
-      >
-        <ReasoningPreviewContext.Provider value={isPreview}>
-          {children}
-        </ReasoningPreviewContext.Provider>
-      </Collapsible>
-    );
+const ReasoningRoot = forwardRef<
+  HTMLDivElement,
+  Omit<ReasoningRootProps, "ref">
+>(function ReasoningRoot(
+  {
+    className,
+    variant,
+    open: controlledOpen,
+    onOpenChange: controlledOnOpenChange,
+    defaultOpen = false,
+    streaming,
+    onAnimationStart,
+    children,
+    ...props
   },
-);
+  ref,
+) {
+  const [initialOpen] = useState(defaultOpen);
+  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = isControlled
+    ? controlledOpen
+    : (userOpen ?? (streaming || initialOpen));
+  const isPreview = streaming === true && isOpen;
+
+  const prevStreamingRef = useRef(streaming);
+  useIsomorphicLayoutEffect(() => {
+    if (prevStreamingRef.current === streaming) return;
+    prevStreamingRef.current = streaming;
+    // A streaming transition only animates the panel when the resting state
+    // is collapsed; with `defaultOpen` the disclosure stays open across it.
+    if (!isControlled && userOpen === null && !initialOpen) {
+      onAnimationStart?.();
+    }
+  }, [streaming, isControlled, userOpen, initialOpen, onAnimationStart]);
+
+  const handleOpenChange = useCallback(
+    (open: boolean) => {
+      onAnimationStart?.();
+      if (!isControlled) {
+        setUserOpen(open);
+      }
+      controlledOnOpenChange?.(open);
+    },
+    [onAnimationStart, isControlled, controlledOnOpenChange],
+  );
+
+  return (
+    <Collapsible
+      ref={ref}
+      data-slot="reasoning-root"
+      data-variant={variant}
+      open={isOpen}
+      onOpenChange={handleOpenChange}
+      className={cn(
+        "group/reasoning-root",
+        reasoningVariants({ variant, className }),
+      )}
+      style={
+        {
+          "--animation-duration": `${ANIMATION_DURATION}ms`,
+        } as React.CSSProperties
+      }
+      {...props}
+    >
+      <ReasoningPreviewContext.Provider value={isPreview}>
+        {children}
+      </ReasoningPreviewContext.Provider>
+    </Collapsible>
+  );
+});
 
 function ReasoningFade({
   side = "bottom",
@@ -243,7 +249,11 @@ function ReasoningContent({
   );
 }
 
-function ReasoningText({ className, children, ...props }: React.ComponentProps<"div">) {
+function ReasoningText({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<"div">) {
   const isPreview = useContext(ReasoningPreviewContext);
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -258,8 +268,9 @@ function ReasoningText({ className, children, ...props }: React.ComponentProps<"
     let lastScrollTop = scrollEl.scrollTop;
     let lastScrollHeight = scrollEl.scrollHeight;
     const isAtBottom = () =>
-      Math.abs(scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight) <= 1 ||
-      scrollEl.scrollHeight <= scrollEl.clientHeight;
+      Math.abs(
+        scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight,
+      ) <= 1 || scrollEl.scrollHeight <= scrollEl.clientHeight;
 
     const pin = () => {
       if (!pinned) return;
@@ -271,7 +282,10 @@ function ReasoningText({ className, children, ...props }: React.ComponentProps<"
     const onScroll = () => {
       if (isAtBottom()) {
         pinned = true;
-      } else if (scrollEl.scrollTop < lastScrollTop && scrollEl.scrollHeight === lastScrollHeight) {
+      } else if (
+        scrollEl.scrollTop < lastScrollTop &&
+        scrollEl.scrollHeight === lastScrollHeight
+      ) {
         pinned = false;
       }
       lastScrollTop = scrollEl.scrollTop;

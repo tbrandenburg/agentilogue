@@ -2,3 +2,4 @@
 # Keep their upstream formatting intact; format application source and project docs.
 .agents/skills/
 .worktrees/
+components/assistant-ui/upstream/

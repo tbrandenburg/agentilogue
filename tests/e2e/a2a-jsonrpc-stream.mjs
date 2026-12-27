@@ -106,7 +106,8 @@ try {
   const page = await (await browser.newContext()).newPage();
   page.setDefaultTimeout(15_000);
   await page.goto(app);
-  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByRole("combobox", { name: "Run with", exact: true }).click();
+  await page.getByRole("option", { name: "Manage External Agents…", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Add agent" }).click();
   await dialog.getByLabel("Protocol").selectOption("a2a");

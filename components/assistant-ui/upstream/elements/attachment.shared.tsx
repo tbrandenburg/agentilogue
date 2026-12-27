@@ -8,8 +8,18 @@ import {
   type KeyboardEventHandler,
   useState,
 } from "react";
-import { XIcon, PlusIcon, FileText, Loader2Icon, AlertCircleIcon } from "lucide-react";
-import { AttachmentPrimitive, ComposerPrimitive, MessagePrimitive } from "@assistant-ui/react";
+import {
+  XIcon,
+  PlusIcon,
+  FileText,
+  Loader2Icon,
+  AlertCircleIcon,
+} from "lucide-react";
+import {
+  AttachmentPrimitive,
+  ComposerPrimitive,
+  MessagePrimitive,
+} from "@assistant-ui/react";
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import { useAttachmentState } from "./attachment-state";
 import { cn } from "@/lib/utils";
@@ -77,8 +87,16 @@ const AttachmentUI: FC<AttachmentProps> = ({ primitives }) => {
     AvatarFallback,
     AvatarImage,
   } = primitives;
-  const { isComposer, src, isImage, name, typeLabel, isUploading, isError, errorMessage } =
-    useAttachmentState();
+  const {
+    isComposer,
+    src,
+    isImage,
+    name,
+    typeLabel,
+    isUploading,
+    isError,
+    errorMessage,
+  } = useAttachmentState();
 
   const tile = primitives.renderTooltipTrigger(
     <div
@@ -133,15 +151,20 @@ const AttachmentUI: FC<AttachmentProps> = ({ primitives }) => {
         <AttachmentPrimitive.Root
           className={cn(
             "aui-attachment-root relative",
-            isComposer && "animate-in fade-in-0 zoom-in-95 duration-200 motion-reduce:animate-none",
-            isImage && !isComposer && "aui-attachment-root-message only:*:first:size-24",
+            isComposer &&
+              "animate-in fade-in-0 zoom-in-95 duration-200 motion-reduce:animate-none",
+            isImage &&
+              !isComposer &&
+              "aui-attachment-root-message only:*:first:size-24",
           )}
         >
           {src ? (
             <Dialog>
               {primitives.renderDialogTrigger(tile)}
               <DialogContent className="aui-attachment-preview-dialog-content [&>button]:bg-foreground/60 [&>button]:hover:bg-foreground/80 [&_svg]:text-background p-2 sm:max-w-3xl [&>button]:rounded-full [&>button]:p-1 [&>button]:opacity-100 [&>button]:ring-0!">
-                <DialogTitle className="aui-sr-only sr-only">Preview {name}</DialogTitle>
+                <DialogTitle className="aui-sr-only sr-only">
+                  Preview {name}
+                </DialogTitle>
                 <div className="aui-attachment-preview bg-background relative mx-auto flex max-h-[80dvh] w-full items-center justify-center overflow-hidden rounded-sm">
                   <AttachmentPreview src={src} name={name} />
                 </div>
@@ -163,7 +186,9 @@ const AttachmentUI: FC<AttachmentProps> = ({ primitives }) => {
         </AttachmentPrimitive.Root>
         <TooltipContent side="top">
           <AttachmentPrimitive.Name />
-          {errorMessage && <p className="aui-attachment-error-message">{errorMessage}</p>}
+          {errorMessage && (
+            <p className="aui-attachment-error-message">{errorMessage}</p>
+          )}
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
