@@ -61,3 +61,9 @@ Evidence: [spike report, #151 section](../spikes/issue-143-codex-mcp-apps.md#iss
 | 7   | CSP                 | Validate metadata, drop permissions, stock renderer                                              | PASS (unit and e2e)                                                          |
 
 **Recommended disposition: GO for the bounded, flag-gated PoC only**, because the uncredentialed matrix has no FAIL. **NO-GO / not claimed:** a regular Run with lane (#153), real plugin/connector apps, multi-widget or multi-server support, shared-host or remote use, credentialed legs after #152, and the 3-5 task product-value gate (none run). Status stays Proposed until the maintainer signs off.
+
+## Credentialed re-run (issue #151, 2026-12-28, after #152)
+
+Evidence: [spike report, re-run section](../spikes/issue-143-codex-mcp-apps.md#credentialed-and-browser-re-run-2026-12-28-after-152). Real model turn, real elicitation, Deny, interrupt, disconnect, ownership, two-tab isolation and reordered polling all **PASS**; no open correctness defect. Decision rows 1, 3 and 4 move from GAP/SKIP to PASS.
+
+**Status stays Proposed.** Reason: two required rows are not met with real evidence. (1) No genuine plugin/connector MCP App was observed: the only installed plugin (`github`) exposes no MCP App UI metadata and a runtime probe would need a new login. (2) The 3-5 task product-value gate is only partially run (agent-run, fixture app only). **NOT CLAIMED / NO-GO:** real plugin/connector apps, product value, a regular Run with lane (#153), multi-widget/server, shared-host or remote use. The bounded flag-gated PoC itself has no known FAIL; accepting it as "Accepted (bounded, flag-gated, trusted-local PoC only)" is a maintainer call once a real MCP App or an explicit waiver of those two rows exists.
