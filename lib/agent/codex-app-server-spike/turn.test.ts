@@ -158,7 +158,10 @@ describe("teardown before and after the turn id is known", () => {
     await tick(250); // past the 100ms turn timeout
     assert.equal(turn.state().status === "done" && turn.state(), state, "timer did not re-finish");
     assert.equal(interrupts(calls).length, 1);
-    assert.deepEqual(interrupts(calls)[0]?.params, { threadId: "th", turnId: "t1" });
+    assert.deepEqual(interrupts(calls)[0]?.params, {
+      threadId: "th",
+      turnId: "t1",
+    });
   });
 
   it("release after the id interrupts once and does not time out later", async () => {
@@ -178,8 +181,17 @@ describe("approvals across turn end", () => {
     const { rpc } = fake();
     const approvals = createApprovals(5000);
     const turn = createTurn(rpc, "th", approvals, "go", undefined);
-    const app = approvals.ask({ kind: "app-tool-call", prompt: "p", server: "s", tool: "x" });
-    const reply = turn.elicit({ threadId: "th", serverName: "s", message: "ok?" });
+    const app = approvals.ask({
+      kind: "app-tool-call",
+      prompt: "p",
+      server: "s",
+      tool: "x",
+    });
+    const reply = turn.elicit({
+      threadId: "th",
+      serverName: "s",
+      message: "ok?",
+    });
     await tick();
     turn.notify("turn/completed", done("completed"));
     assert.equal((await reply).action, "decline");
@@ -224,12 +236,63 @@ describe("elicitation bounds", () => {
     const reply = await turn.elicit({
       threadId: "th",
       serverName: "s",
-      requestedSchema: { type: "object", required: ["name"], properties: { name: {} } },
+      requestedSchema: {
+        type: "object",
+        required: ["name"],
+        properties: { name: {} },
+      },
     });
     assert.deepEqual(reply, { action: "decline", content: null, _meta: null });
     assert.deepEqual(approvals.list(), []);
     turn.notify("turn/completed", done("completed"));
     const state = turn.state();
     assert.equal(state.status === "done" && state.outcome.approvals[0]?.by, "unsupported-form");
+  });
+});
+
+describe("turn late and ambiguous events", () => {
+  it("given a timeout before turn/start answers, then the turn is interrupted when the id arrives", async () => {
+    const { rpc, calls } = fake(80);
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined, 20);
+    await tick(40);
+    assert.equal(turn.state().status, "done");
+    await tick(100);
+    assert.deepEqual(calls.at(-1), {
+      method: "turn/interrupt",
+      params: { threadId: "th", turnId: "t1" },
+    });
+    assert.equal(calls.filter((c) => c.method === "turn/start").length, 1);
+  });
+
+  it("given turn/start outcome unknown (disconnect/timeout), then the turn ends unknown; an RPC error is failed", async () => {
+    for (const [message, status] of [
+      ["x disconnected; outcome unknown", "unknown"],
+      ["bad request", "failed"],
+    ] as const) {
+      const rpc = {
+        request: async () => {
+          throw new Error(message);
+        },
+      } as unknown as RpcClient;
+      const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+      await tick();
+      const state = turn.state();
+      assert.equal(state.status === "done" && state.outcome.turnStatus, status);
+    }
+  });
+
+  it("given a late elicitation after the turn ended, then it is declined and not queued", async () => {
+    const { rpc } = fake();
+    const approvals = createApprovals(1000);
+    const turn = createTurn(rpc, "th", approvals, "go", undefined);
+    await tick();
+    turn.notify("turn/completed", done("completed"));
+    const reply = await turn.elicit({
+      threadId: "th",
+      serverName: "s",
+      message: "late?",
+    });
+    assert.equal((reply as { action: string }).action, "decline");
+    assert.equal(approvals.list().length, 0);
   });
 });

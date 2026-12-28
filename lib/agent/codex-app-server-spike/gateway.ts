@@ -18,6 +18,7 @@ import {
   ThreadStarted,
   ToolResult,
   capped,
+  jsonBytes,
   sanitizeUiMeta,
 } from "./policy";
 import { DISCONNECTED, createTurn, type Part, type Turn, type TurnState } from "./turn";
@@ -93,10 +94,17 @@ export const createMcpAppsGateway = (
     if (!token || !session || session.owner !== owner) throw new Denied("unknown session", 403);
     return { token, session };
   };
+  let opening = 0; // slots reserved synchronously while thread/start is in flight
   const open = async (owner: string) => {
     sweep();
-    if (sessions.size >= maxSessions) throw new Denied("too many sessions", 429);
-    const threadId = ThreadStarted.parse(await rpc.request("thread/start", { cwd })).thread.id;
+    if (sessions.size + opening >= maxSessions) throw new Denied("too many sessions", 429);
+    opening += 1;
+    const threadId = await rpc
+      .request("thread/start", { cwd })
+      .then((started) => ThreadStarted.parse(started).thread.id)
+      .finally(() => {
+        opening -= 1;
+      });
     const token = randomUUID();
     const session: Session = {
       threadId,
@@ -167,7 +175,7 @@ export const createMcpAppsGateway = (
     const request = parsed.data;
     const server = request.params.serverId;
     if (request.method === "tools/call") {
-      if (JSON.stringify(request.params.arguments ?? {}).length > MAX_ARGUMENT_BYTES)
+      if (jsonBytes(request.params.arguments ?? {}) > MAX_ARGUMENT_BYTES)
         throw new Denied("arguments too large", 413);
       checkPending(session);
       const found = (await tools(session.threadId, server)).find(
@@ -175,8 +183,7 @@ export const createMcpAppsGateway = (
       );
       const visibility = found?._meta?.ui?.visibility ?? ["model", "app"];
       if (!found || !visibility.includes("app")) throw new Denied("tool not callable by apps", 403);
-      live(token, owner); // the session may have ended while descriptors loaded
-      checkPending(session); // re-check: concurrent calls all pass the first check while descriptors load
+      live(token, owner); // the session may have ended while descriptors loaded; ask() re-enforces the cap
       // Codex does not ask for app-initiated calls: the user must, or the call is denied.
       const answer = await session.approvals.ask({
         kind: "app-tool-call",
@@ -193,14 +200,19 @@ export const createMcpAppsGateway = (
       );
     }
     const resource = await readUi(session.threadId, server, request.params.uri);
+    live(token, owner); // the session may have ended during the read
+    const meta = sanitizeUiMeta(resource.content._meta?.ui ?? {}); // same policy on both read paths
     if (request.method === "resources/read")
-      return capped({ contents: [resource.content] }, MAX_RESPONSE_BYTES);
+      return capped(
+        { contents: [{ ...resource.content, _meta: { ui: meta } }] },
+        MAX_RESPONSE_BYTES,
+      );
     return capped(
       {
         uri: resource.uri,
         mimeType: APP_MIME,
         html: resource.html,
-        meta: sanitizeUiMeta(resource.content._meta?.ui ?? {}),
+        meta,
       },
       MAX_RESPONSE_BYTES,
     );

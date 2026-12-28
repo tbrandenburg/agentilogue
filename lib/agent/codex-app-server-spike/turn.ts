@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { RpcClient } from "./client";
 import type { Approvals, DecidedBy, Decision } from "./approvals";
-import { TurnStarted, capped } from "./policy";
+import { Denied, TurnStarted, capped } from "./policy";
 
 const McpToolCallItem = z.object({
   type: z.literal("mcpToolCall"),
@@ -136,8 +136,11 @@ export const createTurn = (
           }
         : {}),
     };
-    if (turnStatus === "timed-out" && turnId)
-      void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+    // timeout before the id is known: interrupt on arrival, as for an explicit stop
+    if (turnStatus === "timed-out") {
+      stopRequested = true;
+      if (turnId) void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+    }
   };
   const timer = setTimeout(() => finish("timed-out"), timeoutMs);
   void rpc
@@ -151,7 +154,12 @@ export const createTurn = (
       if (stopRequested)
         void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
     })
-    .catch(() => finish("failed"));
+    .catch((error: unknown) =>
+      // a transport timeout/disconnect cannot say whether Codex began the run; only an RPC error is a real failure
+      finish(
+        error instanceof Error && /outcome unknown/.test(error.message) ? "unknown" : "failed",
+      ),
+    );
 
   return {
     state: () => state,
@@ -174,6 +182,8 @@ export const createTurn = (
     },
     elicit: async (params: unknown) => {
       const ask = Elicitation.parse(params);
+      // late or over-limit requests are declined, never queued on a finished turn
+      if (state.status === "done") return { action: "decline", content: null, _meta: null };
       const tool = ask._meta?.tool_name;
       // this host cannot render a form: decline honestly instead of accepting with empty content
       if (ask.requestedSchema?.required?.length) {
@@ -185,13 +195,18 @@ export const createTurn = (
         });
         return { action: "decline", content: null, _meta: null };
       }
-      const result = await approvals.ask({
-        kind: "elicitation",
-        prompt: (ask.message ?? `Allow ${ask.serverName} to continue?`).slice(0, 500),
-        server: ask.serverName,
-        tool,
-        arguments: capped(ask._meta?.tool_params ?? null, MAX_APPROVAL_ARGUMENT_BYTES),
-      });
+      const result = await approvals
+        .ask({
+          kind: "elicitation",
+          prompt: (ask.message ?? `Allow ${ask.serverName} to continue?`).slice(0, 500),
+          server: ask.serverName,
+          tool,
+          arguments: capped(ask._meta?.tool_params ?? null, MAX_APPROVAL_ARGUMENT_BYTES),
+        })
+        .catch((error: unknown) => {
+          if (!(error instanceof Denied)) throw error;
+          return { decision: "decline" as const, by: "pending-limit" as const };
+        });
       decided.push({ kind: ask._meta?.codex_approval_kind, tool, ...result });
       return { action: result.decision, content: null, _meta: null };
     },

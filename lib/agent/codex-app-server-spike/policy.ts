@@ -94,7 +94,9 @@ export const sanitizeUiMeta = (ui: Record<string, unknown>) => {
   return { csp, prefersBorder: ui.prefersBorder === true };
 };
 
+export const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value) ?? "");
+
 export const capped = <T>(value: T, max: number): T => {
-  if (JSON.stringify(value).length > max) throw new Denied("response too large", 502);
+  if (jsonBytes(value) > max) throw new Denied("response too large", 502);
   return value;
 };
