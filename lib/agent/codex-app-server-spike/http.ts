@@ -4,11 +4,12 @@ import { z } from "zod";
 import { isTrustedLocalRequest } from "@/lib/agent/http-handlers";
 import { spawnCodexAppServer } from "./client";
 import { Denied, createMcpAppsGateway, type McpAppsGateway } from "./gateway";
-import { MAX_REQUEST_BYTES } from "./policy";
+import { HostRequest, MAX_REQUEST_BYTES } from "./policy";
 
 export const SPIKE_FLAG = "AGENTILOGUE_SPIKE_CODEX_MCP_APPS";
 export const REAL_TURN = "AGENTILOGUE_SPIKE_CODEX_REAL_TURN";
 const MODEL = "AGENTILOGUE_SPIKE_CODEX_MODEL";
+export const realTurnEnabled = () => process.env[REAL_TURN] === "1";
 export const spikeEnabled = () => process.env[SPIKE_FLAG] === "1";
 
 const json = (value: unknown, status = 200) =>
@@ -17,7 +18,7 @@ const json = (value: unknown, status = 200) =>
 const Start = z.object({ method: z.literal("spike/start") });
 const Turn = z.object({
   method: z.literal("spike/turn"),
-  prompt: z.string().min(1).max(2000).optional(),
+  prompt: z.string().min(1).max(2000),
 });
 const Poll = z.object({ method: z.literal("session/poll") });
 const Interrupt = z.object({ method: z.literal("session/interrupt") });
@@ -27,8 +28,6 @@ const Resolve = z.object({
   decision: z.enum(["accept", "decline"]),
 });
 const End = z.object({ method: z.literal("spike/end") });
-const TURN_PROMPT =
-  "Call the show_counter tool from the fixture MCP server once, then reply with the word done.";
 const FIXTURE_SERVER = "fixture";
 const FIXTURE_TOOL = "show_counter";
 
@@ -43,10 +42,20 @@ const originOf = (request: Request) => {
 const readBody = async (request: Request): Promise<unknown> => {
   const declared = Number(request.headers.get("content-length") ?? 0);
   if (declared > MAX_REQUEST_BYTES) throw new Denied("request too large", 413);
-  const text = await request.text();
-  if (text.length > MAX_REQUEST_BYTES) throw new Denied("request too large", 413);
+  // Content-Length may be absent or wrong: count actual bytes and stop reading at the cap.
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = request.body?.getReader();
+  for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+    total += part.value.byteLength;
+    if (total > MAX_REQUEST_BYTES) {
+      await reader?.cancel();
+      throw new Denied("request too large", 413);
+    }
+    chunks.push(part.value);
+  }
   try {
-    return JSON.parse(text);
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
     throw new Denied("invalid json", 400);
   }
@@ -65,14 +74,18 @@ export const createSpikeHandler =
       const owner = originOf(request);
       const body = await readBody(request);
       const turn = Turn.safeParse(body);
-      if (turn.success && !process.env[REAL_TURN]) return json({ error: "not found" }, 404);
+      if (turn.success && !realTurnEnabled()) return json({ error: "not found" }, 404);
+      if (
+        ![Start, Turn, Poll, Interrupt, Resolve, End, HostRequest].some(
+          (s) => s.safeParse(body).success,
+        )
+      )
+        throw new Denied("unsupported method", 400);
       const api = await gateway();
       if (Start.safeParse(body).success)
         return json(await api.start(owner, FIXTURE_SERVER, FIXTURE_TOOL));
       if (turn.success)
-        return json(
-          await api.beginTurn(owner, turn.data.prompt ?? TURN_PROMPT, process.env[MODEL]),
-        );
+        return json(await api.beginTurn(owner, turn.data.prompt, process.env[MODEL]));
       if (Poll.safeParse(body).success) return json(api.poll(token, owner));
       const resolve = Resolve.safeParse(body);
       if (resolve.success) {
@@ -100,7 +113,7 @@ let shared: Promise<McpAppsGateway> | undefined;
 // credential-home.ts); this server never sees the original credential path and never copies it.
 export const sharedGateway = () => {
   shared ??= (async () => {
-    const real = process.env[REAL_TURN] === "1";
+    const real = realTurnEnabled();
     const callerDir = process.env.AGENTILOGUE_SPIKE_CODEX_DIR;
     if (real && !callerDir) throw new Error(`${REAL_TURN} requires AGENTILOGUE_SPIKE_CODEX_DIR`);
     const root = callerDir ?? "/tmp/opencode/codex-mcp-apps-spike";

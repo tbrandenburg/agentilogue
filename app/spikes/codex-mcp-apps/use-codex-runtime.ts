@@ -41,6 +41,14 @@ export function useCodexRuntime(fixture: boolean) {
   const [view, setView] = useState<View>({ seen: [], answers: new Map() });
   const tokenRef = useRef<string | undefined>(undefined);
   tokenRef.current = token;
+  const starting = useRef(false);
+  const unmounted = useRef(false);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+    };
+  }, []);
 
   const begin = useCallback(
     async (prompt: string | undefined, superseded?: () => boolean) => {
@@ -50,7 +58,7 @@ export function useCodexRuntime(fixture: boolean) {
           fixture ? { method: "spike/start" } : { method: "spike/turn", prompt },
         ),
       );
-      if (superseded?.())
+      if (superseded?.() || unmounted.current)
         return void call(body.token, { method: "spike/end" }).catch(() => undefined);
       setView((prev) => ({ ...prev, prompt, part: body.part }));
       setToken(body.token);
@@ -72,21 +80,28 @@ export function useCodexRuntime(fixture: boolean) {
   useEffect(() => {
     if (!token) return;
     let ended = false;
+    let inFlight = false;
     const end = () => {
       if (ended) return;
       ended = true;
       void call(token, { method: "spike/end" }, true).catch(() => undefined);
     };
     const timer = setInterval(() => {
+      if (inFlight || ended) return;
+      inFlight = true;
       void call(token, { method: "session/poll" })
         .then((res) => json<Poll>(res))
-        .then((poll) => setView((prev) => applyPoll(prev, poll)))
+        .then((poll) => ended || setView((prev) => applyPoll(prev, poll)))
         .catch((e: Error) => {
+          if (ended) return;
           clearInterval(timer);
           setView((prev) => ({
             ...prev,
             error: `Codex session ended: ${e.message}`,
           }));
+        })
+        .finally(() => {
+          inFlight = false;
         });
     }, POLL_MS);
     window.addEventListener("pagehide", end);
@@ -100,6 +115,8 @@ export function useCodexRuntime(fixture: boolean) {
   const onNew = useCallback(
     async (message: AppendMessage) => {
       const prompt = message.content.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
+      if (starting.current || tokenRef.current) return; // one turn per session; no duplicate runs
+      starting.current = true;
       try {
         await begin(prompt);
       } catch (e) {
@@ -107,6 +124,8 @@ export function useCodexRuntime(fixture: boolean) {
           ...prev,
           error: `Could not start Codex turn: ${(e as Error).message}`,
         }));
+      } finally {
+        starting.current = false;
       }
     },
     [begin],
@@ -124,10 +143,17 @@ export function useCodexRuntime(fixture: boolean) {
       else next.set(opts.approvalId, answer);
       return next;
     };
-    setView((prev) => ({ ...prev, answers: setAnswer(prev.answers, opts.approved) }));
+    setView((prev) => ({
+      ...prev,
+      answers: setAnswer(prev.answers, opts.approved),
+    }));
     try {
       await json(
-        await call(tokenRef.current, { method: "approval/resolve", id: opts.approvalId, decision }),
+        await call(tokenRef.current, {
+          method: "approval/resolve",
+          id: opts.approvalId,
+          decision,
+        }),
       );
     } catch (error) {
       setView((prev) => ({ ...prev, answers: setAnswer(prev.answers) }));

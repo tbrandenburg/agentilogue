@@ -30,7 +30,8 @@ const gateway: McpAppsGateway = {
   },
   end: async () => ({ unsubscribed: true }),
 };
-const post = (headers: Record<string, string>, body: unknown = { method: "tools/call" }) =>
+const call = { method: "tools/call", params: { name: "t", serverId: "s" } };
+const post = (headers: Record<string, string>, body: unknown = call) =>
   new Request("http://127.0.0.1:8143/api/spikes/codex-mcp-apps", {
     method: "POST",
     headers: {
@@ -81,6 +82,32 @@ it("rejects oversized and malformed bodies before the gateway sees them", async 
   assert.equal((await handler(post(headers, "{not json"))).status, 400);
 });
 
+it("given multibyte and misleading or absent content-length, then oversize is 413 before JSON parse", async () => {
+  const handler = on();
+  const headers = { ...local, "x-spike-session": "good" };
+  const multibyte = JSON.stringify({
+    method: "tools/call",
+    pad: "€".repeat(MAX_REQUEST_BYTES / 3),
+  });
+  assert.ok(multibyte.length < MAX_REQUEST_BYTES);
+  assert.equal(
+    (await handler(post({ ...headers, "content-length": "10" }, multibyte))).status,
+    413,
+  );
+  assert.equal((await handler(post(headers, "x".repeat(MAX_REQUEST_BYTES + 1)))).status, 413);
+});
+
+it("given an unsupported method, then it is rejected before the gateway is constructed", async () => {
+  let built = 0;
+  const handler = createSpikeHandler(
+    async () => (built++, gateway),
+    () => true,
+  );
+  const headers = { ...local, "x-spike-session": "good" };
+  assert.equal((await handler(post(headers, { method: "nope" }))).status, 400);
+  assert.equal(built, 0);
+});
+
 it("maps a replayed approval id to 409 and forwards the decision with token and origin", async () => {
   const handler = on();
   const headers = { ...local, "x-spike-session": "good" };
@@ -110,8 +137,29 @@ it("keeps the real-model turn endpoint off, without spawning the gateway, unless
     () => true,
   );
   assert.equal(process.env.AGENTILOGUE_SPIKE_CODEX_REAL_TURN, undefined);
-  const response = await handler(post(local, { method: "spike/turn" }));
+  const response = await handler(post(local, { method: "spike/turn", prompt: "hi" }));
   assert.equal(response.status, 404);
+  assert.equal(built, 0);
+});
+
+it("given REAL_TURN unset, empty, 0 or other than 1, then spike/turn is 404 without a gateway", async () => {
+  let built = 0;
+  const handler = createSpikeHandler(
+    async () => (built++, gateway),
+    () => true,
+  );
+  const key = "AGENTILOGUE_SPIKE_CODEX_REAL_TURN";
+  try {
+    for (const value of ["", "0", "true"]) {
+      process.env[key] = value;
+      assert.equal(
+        (await handler(post(local, { method: "spike/turn", prompt: "hi" }))).status,
+        404,
+      );
+    }
+  } finally {
+    delete process.env[key];
+  }
   assert.equal(built, 0);
 });
 
