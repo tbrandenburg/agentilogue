@@ -86,6 +86,120 @@ for (const [signal, code] of [
 ])
   process.on(signal, () => process.exit(code));
 
+// Two tabs (separate contexts) own separate sessions, and slow/reordered polls must not make the UI regress.
+const isolationAndPollingLeg = async (browser, base) => {
+  const open = async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const seen = { token: undefined, starts: 0, approvalIds: [] };
+    page.on("request", (req) => {
+      if (!req.url().includes("/api/spikes/codex-mcp-apps")) return;
+      seen.token = req.headers()["x-spike-session"] ?? seen.token;
+      if (JSON.parse(req.postData()).method === "spike/start") seen.starts += 1;
+    });
+    page.on("response", async (res) => {
+      if (!res.url().includes("/api/spikes/codex-mcp-apps")) return;
+      const body = await res.json().catch(() => undefined);
+      for (const a of body?.approvals ?? []) seen.approvalIds.push(a.id);
+    });
+    return { context, page, seen };
+  };
+  const call = (token, body, headers = {}) =>
+    fetch(`${base}/api/spikes/codex-mcp-apps`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        "x-spike-session": token,
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
+  const a = await open();
+  const b = await open();
+  try {
+    // tab B polls slowly and out of order: every other poll is delayed by 1.5 s
+    let polls = 0;
+    await b.page.route("**/api/spikes/codex-mcp-apps", async (route) => {
+      if (!route.request().postData()?.includes('"session/poll"')) return route.continue();
+      polls += 1;
+      if (polls % 2 === 0) await new Promise((resolve) => setTimeout(resolve, 1500));
+      return route.continue();
+    });
+    await Promise.all([a, b].map((t) => t.page.goto(`${base}/spikes/codex-mcp-apps`)));
+    const frames = [a, b].map((t) => t.page.frameLocator("iframe").first());
+    for (const frame of frames)
+      await frame
+        .locator("#out")
+        .getByText('result:{"count":0,"tool":"show_counter"}')
+        .waitFor({ timeout: 90_000 });
+    assert.ok(
+      a.seen.token && b.seen.token && a.seen.token !== b.seen.token,
+      "tabs hold distinct sessions",
+    );
+    // identity of B's widget iframe must survive the reordered polls
+    await b.page.evaluate(() => (document.querySelector("iframe").dataset.identity = "keep"));
+    const allowA = a.page.getByRole("button", { name: "Allow", exact: true });
+    const allowB = b.page.getByRole("button", { name: "Allow", exact: true });
+    await frames[0].locator("#inc").click();
+    await allowA.waitFor({ timeout: 30_000 });
+    assert.equal(await allowB.count(), 0, "tab B sees no approval of tab A");
+    const idA = a.seen.approvalIds.at(-1);
+    assert.ok(idA);
+    // B's token cannot resolve A's approval, A's token is useless from a foreign origin
+    assert.equal(
+      (
+        await call(b.seen.token, {
+          method: "approval/resolve",
+          id: idA,
+          decision: "accept",
+        })
+      ).status,
+      409,
+    );
+    assert.equal(
+      (await call(a.seen.token, { method: "session/poll" }, { origin: "http://evil.example" }))
+        .status,
+      403,
+    );
+    assert.equal(await allowA.count(), 1, "A's approval is still pending and unduplicated");
+    // matching token and origin still work: Allow in A runs only A's call
+    await allowA.click();
+    await frames[0]
+      .locator("#out")
+      .getByText('inc:{"count":1,"tool":"increment"}')
+      .waitFor({ timeout: 30_000 });
+    // same flow in B under delayed polling
+    await frames[1].locator("#inc").click();
+    await allowB.waitFor({ timeout: 30_000 });
+    assert.equal(await allowB.count(), 1, "one prompt despite reordered polls");
+    await allowB.click();
+    await frames[1]
+      .locator("#out")
+      .getByText('inc:{"count":1,"tool":"increment"}')
+      .waitFor({ timeout: 30_000 });
+    await allowB.waitFor({ state: "detached", timeout: 10_000 });
+    // late stale polls (delayed by 1.5 s) must not resurrect the settled approval or reset the widget
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    assert.equal(await allowB.count(), 0, "settled approval stays settled");
+    assert.equal(await b.page.locator("iframe").count(), 1, "one widget, no duplicate run");
+    assert.equal(
+      await b.page.evaluate(() => document.querySelector("iframe").dataset.identity),
+      "keep",
+    );
+    assert.equal(
+      b.seen.starts,
+      2,
+      "no extra session or turn started (dev StrictMode starts twice)",
+    );
+    assert.equal(new Set(b.seen.approvalIds).size, 1, "exactly one approval id issued in B");
+    console.log("PASS two-tab isolation and reordered polling");
+  } finally {
+    await a.context.close();
+    await b.context.close();
+  }
+};
+
 const positiveLeg = async () => {
   const dev = await startServer("dev", "dev", true);
   stops.push(dev.stop);
@@ -220,6 +334,7 @@ const positiveLeg = async () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
     assert.equal((await stale()).status, 403, "page session must end when the page is left");
     console.log("PASS flag-on dev leg", methods.join(","));
+    await isolationAndPollingLeg(browser, dev.base);
   } finally {
     await browser.close();
     dev.stop();
