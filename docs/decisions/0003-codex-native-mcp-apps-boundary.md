@@ -1,6 +1,6 @@
 # ADR 0003: Codex native MCP Apps run behind an app-owned gateway
 
-**Status:** Proposed. Evidence recorded; recommended disposition GO (bounded PoC only); awaiting maintainer sign-off
+**Status:** Accepted (2026-12-28) for the bounded, flag-gated, single-user trusted-local PoC only. Genuine plugin/connector MCP Apps and real-world product value remain unverified (see [Acceptance scope](#acceptance-scope-issue-151))
 **Date:** 2026-12-27
 **Related:** [Issue #147](https://github.com/tbrandenburg/agentilogue/issues/147), [Issue #143](https://github.com/tbrandenburg/agentilogue/issues/143), [Issue #148](https://github.com/tbrandenburg/agentilogue/issues/148), [spike report](../spikes/issue-143-codex-mcp-apps.md), [ADR 0001](0001-agent-integration-lanes.md)
 
@@ -28,7 +28,7 @@ Keep **one small app-owned gateway** between the browser and `codex app-server`.
 
 Trust model is unchanged from ADR 0001: **single trusted local user on loopback only**. Origin binding stops other web origins and mixes between sessions; it is not caller authentication, an OS or project sandbox, or authorization for shared hosts and reverse proxies. Another local process can forge `Origin`.
 
-## Decisions awaiting maintainer acceptance
+## Decisions (accepted for the bounded PoC)
 
 Recommended choices, recorded because the maintainer could not be asked.
 
@@ -60,10 +60,22 @@ Evidence: [spike report, #151 section](../spikes/issue-143-codex-mcp-apps.md#iss
 | 6   | Limits              | Amended above                                                                                    | PASS (`http.test.ts`, `gateway.fake.test.ts`); response cap is outbound only |
 | 7   | CSP                 | Validate metadata, drop permissions, stock renderer                                              | PASS (unit and e2e)                                                          |
 
-**Recommended disposition: GO for the bounded, flag-gated PoC only**, because the uncredentialed matrix has no FAIL. **NO-GO / not claimed:** a regular Run with lane (#153), real plugin/connector apps, multi-widget or multi-server support, shared-host or remote use, credentialed legs after #152, and the 3-5 task product-value gate (none run). Status stays Proposed until the maintainer signs off.
+**Recommended disposition: GO for the bounded, flag-gated PoC only**, because the uncredentialed matrix has no FAIL. **NO-GO / not claimed:** a regular Run with lane (#153), real plugin/connector apps, multi-widget or multi-server support, shared-host or remote use, credentialed legs after #152, and the 3-5 task product-value gate (none run). Superseded by the acceptance scope below.
 
 ## Credentialed re-run (issue #151, 2026-12-28, after #152)
 
 Evidence: [spike report, re-run section](../spikes/issue-143-codex-mcp-apps.md#credentialed-and-browser-re-run-2026-12-28-after-152). Real model turn, real elicitation, Deny, interrupt, disconnect, ownership, two-tab isolation and reordered polling all **PASS**; no open correctness defect. Decision rows 1, 3 and 4 move from GAP/SKIP to PASS.
 
-**Status stays Proposed.** Reason: two required rows are not met with real evidence. (1) No genuine plugin/connector MCP App was observed: the only installed plugin (`github`) exposes no MCP App UI metadata and a runtime probe would need a new login. (2) The 3-5 task product-value gate is only partially run (agent-run, fixture app only). **NOT CLAIMED / NO-GO:** real plugin/connector apps, product value, a regular Run with lane (#153), multi-widget/server, shared-host or remote use. The bounded flag-gated PoC itself has no known FAIL; accepting it as "Accepted (bounded, flag-gated, trusted-local PoC only)" is a maintainer call once a real MCP App or an explicit waiver of those two rows exists.
+**Outcome at the time of this re-run: Proposed.** Reason: two required rows are not met with real evidence. (1) No genuine plugin/connector MCP App was observed: the only installed plugin (`github`) exposes no MCP App UI metadata and a runtime probe would need a new login. (2) The 3-5 task product-value gate is only partially run (agent-run, fixture app only). **NOT CLAIMED / NO-GO:** real plugin/connector apps, product value, a regular Run with lane (#153), multi-widget/server, shared-host or remote use. The bounded flag-gated PoC itself has no known FAIL; accepting it as "Accepted (bounded, flag-gated, trusted-local PoC only)" is a maintainer call once a real MCP App or an explicit waiver of those two rows exists.
+
+## Acceptance scope (issue #151)
+
+The maintainer accepted this ADR on 2026-12-28 for the **bounded, flag-gated, single-user trusted-local PoC only**: the deterministic fixture app, one model turn per session, loopback, behind `AGENTILOGUE_SPIKE_CODEX_MCP_APPS=1` (and `AGENTILOGUE_SPIKE_CODEX_REAL_TURN=1` for real turns). The seven decisions above, with the Credentials and Limits amendments, stand for that scope. Acceptance rests on the evidence in the spike report: the uncredentialed matrix, the credentialed re-run after #152, and the two-tab isolation and slow-poll browser legs.
+
+**Explicitly unverified** (not proven, not claimed):
+
+- Genuine plugin/connector-backed MCP Apps (`mcpAppUi`/`appContext`, real server registration and resource metadata). The only installed plugin exposed no MCP App UI, and a runtime probe would need a new OAuth login, which was not authorized.
+- Real-world product value. Only agent-run fixture tasks were exercised; no maintainer-judged usefulness was recorded.
+- Multi-widget or multi-server use, shared-host/remote use, and normal-use credential handling.
+
+These requirements are **deferred to [#153](https://github.com/tbrandenburg/agentilogue/issues/153) without weakening its prerequisites**. Accepting this ADR does not unblock #153: it stays blocked until a suitable real MCP App and a concrete user-value case are identified, and the normal Run with lane is not enabled.
