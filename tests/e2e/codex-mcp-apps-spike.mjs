@@ -415,6 +415,43 @@ const authLeg = async () => {
   }
 };
 
+// No model calls: prove the opt-in profile appears in the actual main-chat picker.
+const nativePickerLeg = async () => {
+  const profile = await mkdtemp("/tmp/opencode/codex-native-picker-");
+  let dev;
+  let browser;
+  try {
+    dev = await startServer("native-picker", "dev", true, {
+      AGENTILOGUE_SPIKE_CODEX_REAL_TURN: "1",
+      AGENTILOGUE_SPIKE_CODEX_PROFILE: profile,
+      AGENTILOGUE_SPIKE_CODEX_DIR: "",
+      CODEX_HOME: profile,
+      OPENAI_API_KEY: "synthetic-no-model-call",
+    });
+    stops.push(dev.stop);
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const nativeCalls = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/spikes/codex-mcp-apps")) nativeCalls.push(req.url());
+    });
+    await page.goto(dev.base);
+    const picker = page.getByRole("combobox", { name: "Run with" });
+    await picker.click();
+    await page.getByRole("option", { name: "Codex Native · Preview", exact: true }).click();
+    await picker.getByText("Codex Native · Preview").waitFor();
+    assert.equal(await page.getByRole("textbox").isEnabled(), true);
+    assert.deepEqual(nativeCalls, [], "selecting native must not start a model or gateway");
+    await mkdir(".playwright-mcp", { recursive: true });
+    await page.screenshot({ path: ".playwright-mcp/native-normal-chat-picker.png" });
+    console.log("PASS native preview in normal chat, no model or gateway starts on selection");
+  } finally {
+    await browser?.close();
+    dev?.stop();
+    await rm(profile, { recursive: true, force: true });
+  }
+};
+
 const negativeLeg = async () => {
   // stale dev-generated route types would reference the spike files that this build does not discover
   await rm(".next/dev", { recursive: true, force: true });
@@ -440,4 +477,5 @@ const negativeLeg = async () => {
 
 await positiveLeg();
 await authLeg();
+await nativePickerLeg();
 await negativeLeg();

@@ -22,6 +22,7 @@ type Props = {
   hasOpenAIKey: boolean;
   hasOpenCodeApi: boolean;
   hasCodexApi?: boolean;
+  hasCodexNativeApi?: boolean;
   providerControls?: ReactNode;
   onChange: (patch: Partial<SessionControlsConfig>) => void;
 };
@@ -119,6 +120,7 @@ export function SessionControls({
   hasOpenAIKey,
   hasOpenCodeApi,
   hasCodexApi,
+  hasCodexNativeApi,
   providerControls,
   onChange,
 }: Props) {
@@ -134,7 +136,9 @@ export function SessionControls({
         ? hasOpenCodeApi
         : target.id === "codex:cli"
           ? hasCodexApi
-          : false,
+          : target.id === "codex:native"
+            ? hasCodexNativeApi
+            : false,
   );
   const selectedRunTarget =
     config.runTarget && runTargets.some((target) => target.id === config.runTarget)
@@ -160,9 +164,11 @@ export function SessionControls({
         value={selectedValue}
         disabled={!hasAvailableTarget && !external}
         hint={
-          !hasCodexApi
-            ? "codex requires trusted-local server configuration, a pinned executable and a server-owned API key."
-            : undefined
+          config.runTarget === "codex:native"
+            ? "Trusted single-user preview. One turn per tab; guest network isolation unverified."
+            : !hasCodexApi
+              ? "codex requires trusted-local server configuration, a pinned executable and a server-owned API key."
+              : undefined
         }
         formatValue={(value) =>
           value.startsWith("external:")
@@ -180,6 +186,7 @@ export function SessionControls({
           if (locked) return;
           const connection = external?.connections.find((item) => `external:${item.id}` === value);
           if (value.startsWith("external:") && !connection) return;
+          if (!connection && !availableTargets.some((target) => target.id === value)) return;
           onChange({
             runTarget: connection
               ? connection.protocol === "a2a"
@@ -207,15 +214,17 @@ export function SessionControls({
             ))}
           <Option value="manage-external-agents">Manage External Agents…</Option>
         </Select.Group>
-        {runTargets.map((runTarget) => (
-          <Option
-            key={runTarget.id}
-            value={runTarget.id}
-            disabled={locked || !availableTargets.some((target) => target.id === runTarget.id)}
-          >
-            {runTarget.label}
-          </Option>
-        ))}
+        {runTargets
+          .filter((target) => target.id !== "codex:native" || hasCodexNativeApi)
+          .map((runTarget) => (
+            <Option
+              key={runTarget.id}
+              value={runTarget.id}
+              disabled={locked || !availableTargets.some((target) => target.id === runTarget.id)}
+            >
+              {runTarget.label}
+            </Option>
+          ))}
       </Picker>
       <AgentConnectionsDialog open={manageAgentsOpen} onOpenChange={setManageAgentsOpen} />
       {providerControls}

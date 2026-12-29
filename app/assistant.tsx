@@ -13,6 +13,7 @@ import type { RunTargetId } from "@/lib/run-target";
 import { AGENT_THREAD_COMPONENTS, AcpSessionRuntime } from "./acp-session";
 import { ExternalAgentSessionRuntime } from "./external-agent-session";
 import { ExternalConnectionsProvider } from "@/components/agent-connections";
+import { useCodexRuntime } from "./spikes/codex-mcp-apps/use-codex-runtime";
 import { discardRetiredNativeSessions } from "@/lib/retired-native-session-storage";
 
 type ChatSession = {
@@ -46,6 +47,7 @@ const createSession = (
 
 type AssistantProps = {
   hasCodexApi?: boolean;
+  hasCodexNativeApi?: boolean;
   codexProjectName?: string;
   hasOpenAIKey: boolean;
   hasOpenCodeApi: boolean;
@@ -56,6 +58,7 @@ type AssistantProps = {
 
 export const Assistant = ({
   hasCodexApi,
+  hasCodexNativeApi,
   codexProjectName,
   hasOpenAIKey,
   hasOpenCodeApi,
@@ -177,6 +180,7 @@ export const Assistant = ({
                 <SessionRuntime
                   session={{ ...session, codexProjectName }}
                   hasCodexApi={hasCodexApi}
+                  hasCodexNativeApi={hasCodexNativeApi}
                   hasOpenAIKey={hasOpenAIKey}
                   hasOpenCodeApi={hasOpenCodeApi}
                   isActive={activeId === session.id}
@@ -194,6 +198,7 @@ export const Assistant = ({
 
 export type SessionRuntimeProps = {
   hasCodexApi?: boolean;
+  hasCodexNativeApi?: boolean;
   session: ChatSession;
   hasOpenAIKey: boolean;
   hasOpenCodeApi: boolean;
@@ -203,7 +208,9 @@ export type SessionRuntimeProps = {
 };
 
 const SessionRuntime = (props: SessionRuntimeProps) =>
-  props.session.runTarget === "opencode:cli" || props.session.runTarget === "codex:cli" ? (
+  props.session.runTarget === "codex:native" ? (
+    <CodexNativeSessionRuntime {...props} />
+  ) : props.session.runTarget === "opencode:cli" || props.session.runTarget === "codex:cli" ? (
     <AcpSessionRuntime {...props} />
   ) : props.session.runTarget === "ag-ui:http" || props.session.runTarget === "a2a:http" ? (
     <ExternalAgentSessionRuntime key={props.session.connectionId} {...props} />
@@ -213,6 +220,7 @@ const SessionRuntime = (props: SessionRuntimeProps) =>
 
 const AiSdkSessionRuntime = ({
   hasCodexApi,
+  hasCodexNativeApi,
   session,
   hasOpenAIKey,
   hasOpenCodeApi,
@@ -241,6 +249,7 @@ const AiSdkSessionRuntime = ({
         hasOpenAIKey={hasOpenAIKey}
         hasOpenCodeApi={hasOpenCodeApi}
         hasCodexApi={hasCodexApi}
+        hasCodexNativeApi={hasCodexNativeApi}
         providerControls={
           <AiSdkSessionControls config={session} hasOpenAIKey={hasOpenAIKey} onChange={onUpdate} />
         }
@@ -251,6 +260,38 @@ const AiSdkSessionRuntime = ({
     </AssistantRuntimeProvider>
   );
 };
+
+function CodexNativeSessionRuntime({
+  session,
+  hasOpenAIKey,
+  hasOpenCodeApi,
+  hasCodexApi,
+  hasCodexNativeApi,
+  isActive,
+  onUpdate,
+  onRunningChange,
+}: SessionRuntimeProps) {
+  const { runtime, config } = useCodexRuntime(false, Boolean(hasCodexNativeApi));
+  const reportRunning = useCallback(
+    (running: boolean) => onRunningChange(session.id, running),
+    [onRunningChange, session.id],
+  );
+  return (
+    <AssistantRuntimeProvider runtime={runtime} config={config}>
+      <RunningStateReporter onRunningChange={reportRunning} />
+      <SessionControlsProvider
+        config={session}
+        hasOpenAIKey={hasOpenAIKey}
+        hasOpenCodeApi={hasOpenCodeApi}
+        hasCodexApi={hasCodexApi}
+        hasCodexNativeApi={hasCodexNativeApi}
+        onChange={onUpdate}
+      >
+        <Thread components={THREAD_COMPONENTS} autoFocus={isActive} />
+      </SessionControlsProvider>
+    </AssistantRuntimeProvider>
+  );
+}
 
 function RunningStateReporter({
   onRunningChange,

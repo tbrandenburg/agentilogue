@@ -51,6 +51,7 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
   const tokenRef = useRef<string | undefined>(undefined);
   tokenRef.current = token;
   const starting = useRef(false);
+  const interruptPending = useRef(false);
   const unmounted = useRef(false);
   useEffect(() => {
     unmounted.current = false;
@@ -71,6 +72,7 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
         return void call(body.token, { method: "spike/end" }).catch(() => undefined);
       setView((prev) => ({ ...prev, prompt, part: body.part }));
       setToken(body.token);
+      if (interruptPending.current) await call(body.token, { method: "session/interrupt" });
     },
     [fixture],
   );
@@ -124,8 +126,9 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
   const onNew = useCallback(
     async (message: AppendMessage) => {
       const prompt = message.content.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
-      if (!canSend || starting.current || tokenRef.current) return; // one turn per session; no duplicate runs
+      if (!canSend || starting.current || view.prompt !== undefined || tokenRef.current) return;
       starting.current = true;
+      setView((prev) => ({ ...prev, prompt }));
       try {
         await begin(prompt);
       } catch (e) {
@@ -137,9 +140,13 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
         starting.current = false;
       }
     },
-    [begin, canSend],
+    [begin, canSend, view.prompt],
   );
   const onCancel = useCallback(async () => {
+    if (!tokenRef.current) {
+      if (starting.current) interruptPending.current = true;
+      return;
+    }
     await call(tokenRef.current, { method: "session/interrupt" });
   }, []);
   const onRespondToToolApproval = useCallback(async (opts: RespondToToolApprovalOptions) => {
@@ -174,7 +181,7 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
     messages: useMemo(() => project(view), [view]),
     convertMessage: (message) => message,
     isRunning: isRunning(view),
-    isSendDisabled: fixture || !canSend || token !== undefined,
+    isSendDisabled: fixture || !canSend || view.prompt !== undefined || token !== undefined,
     unstable_enableToolInvocations: false,
     onNew,
     onCancel,

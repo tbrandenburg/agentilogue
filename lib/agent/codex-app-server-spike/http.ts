@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { lstat, mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -12,6 +13,43 @@ const MODEL = "AGENTILOGUE_SPIKE_CODEX_MODEL";
 export const selectedCodexProfile = () => process.env.AGENTILOGUE_SPIKE_CODEX_PROFILE || undefined;
 export const realTurnEnabled = () => process.env[REAL_TURN] === "1";
 export const spikeEnabled = () => process.env[SPIKE_FLAG] === "1";
+
+// The existing HTTPS origin policy is not authentication. A separate operator assertion is
+// required before exposing a real profile through a protected single-user reverse proxy.
+export const trustedNativeOrigin = () =>
+  process.env.AGENTILOGUE_SPIKE_CODEX_TRUSTED_PROXY === "1" &&
+  process.env.AGENT_TRUSTED_LOCAL === "1" &&
+  realTurnEnabled() &&
+  selectedCodexProfile()
+    ? process.env.AGENT_TRUSTED_APP_ORIGIN
+    : undefined;
+
+export function nativePreviewAvailable(headers: Pick<Headers, "get">) {
+  const profile = selectedCodexProfile();
+  if (!spikeEnabled() || !realTurnEnabled() || !profile || !path.isAbsolute(profile)) return false;
+  try {
+    if (!statSync(profile).isDirectory()) return false;
+    const host = headers.get("host") ?? "";
+    const forwardedHost = headers.get("x-forwarded-host") ?? host;
+    const proto = headers.get("x-forwarded-proto") ?? "http";
+    const loopback = /^localhost(?::\d+)?$|^127\.0\.0\.1(?::\d+)?$/i;
+    if (loopback.test(host) && loopback.test(forwardedHost) && proto === "http") return true;
+    const origin = trustedNativeOrigin();
+    if (!origin) return false;
+    const configured = new URL(origin);
+    return (
+      configured.protocol === "https:" &&
+      configured.origin === origin &&
+      !configured.username &&
+      !configured.password &&
+      forwardedHost.toLowerCase() === configured.host.toLowerCase() &&
+      (host.toLowerCase() === configured.host.toLowerCase() || loopback.test(host)) &&
+      proto === "https"
+    );
+  } catch {
+    return false;
+  }
+}
 
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
@@ -69,7 +107,8 @@ export const createSpikeHandler =
   (gateway: () => Promise<McpAppsGateway>, enabled: () => boolean = spikeEnabled) =>
   async (request: Request): Promise<Response> => {
     if (!enabled()) return json({ error: "not found" }, 404);
-    if (!isTrustedLocalRequest(request, true)) return json({ error: "forbidden" }, 403);
+    if (!isTrustedLocalRequest(request, true, trustedNativeOrigin()))
+      return json({ error: "forbidden" }, 403);
     const token = request.headers.get("x-spike-session");
     try {
       const owner = originOf(request);

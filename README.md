@@ -105,7 +105,7 @@ For trusted-local experimentation, register MCP servers in your ordinary Codex c
 make run-native
 ```
 
-Open [the preview](http://127.0.0.1:8020/spikes/codex-mcp-apps?mode=turn) (or set `PORT` to an unused port). Stop an existing development server first. Ordinary `make run` does not expose the preview.
+Open [the normal chat](http://127.0.0.1:8020) and select **Codex Native · Preview** in **Run with** (or set `PORT` to an unused port). The older preview page remains available for diagnostics. Stop an existing development server first. Ordinary `make run` does not expose the preview.
 
 The launcher listens on loopback only and selects your existing `CODEX_HOME` (default `~/.codex`). Codex uses its own authentication, configuration and MCP connections. Agentilogue does not copy credentials, modify the profile, or manage MCP registration. Codex may update its own profile during use. To select a different already-authenticated profile, run `CODEX_HOME=/absolute/path/to/profile make run-native`.
 
@@ -117,9 +117,16 @@ command = "node"
 args = ["/absolute/path/to/your-mcp-server.js"]
 ```
 
-**Experimental, not a supported lane.** Launching this preview opts into real turns using the selected profile's native permissions. Use only trusted MCP servers and synthetic/public data; guest network isolation is not verified. Do not expose it through a proxy or use it on a shared host. The fixture route is unavailable with an existing profile.
+**Experimental, not a supported lane.** Launching this preview opts into real turns using the selected profile's native permissions. Use only trusted MCP servers and synthetic/public data; guest network isolation is not verified. Do not expose it to untrusted or shared users. The fixture route is unavailable with an existing profile.
 
-For credential-free diagnostics, run `AGENTILOGUE_SPIKE_CODEX_REAL_TURN=0 make run-native` and open `/spikes/codex-mcp-apps`. Existing caller-prepared test directories (`AGENTILOGUE_SPIKE_CODEX_DIR`) retain the prior isolated test behavior. See [ADR 0003](docs/decisions/0003-codex-native-mcp-apps-boundary.md). This does not enable Native Codex in **Run with**.
+For a **single-user authenticated HTTPS reverse proxy only**, the operator may explicitly set
+`AGENTILOGUE_SPIKE_CODEX_TRUSTED_PROXY=1` alongside the existing
+`AGENT_TRUSTED_LOCAL=1` and exact `AGENT_TRUSTED_APP_ORIGIN=https://chat.example.org`.
+The proxy must enforce authentication for the sole operator, overwrite forwarded host/protocol headers,
+and block direct backend access as described in the [agent HTTP boundary](docs/opencode-agent-api.md).
+This assertion does not implement authentication or guest network isolation. Remote access is off by default.
+
+For credential-free diagnostics, run `AGENTILOGUE_SPIKE_CODEX_REAL_TURN=0 make run-native` and open `/spikes/codex-mcp-apps`. Existing caller-prepared test directories (`AGENTILOGUE_SPIKE_CODEX_DIR`) retain the prior isolated test behavior. See [ADR 0003](docs/decisions/0003-codex-native-mcp-apps-boundary.md). The normal chat preview is opt-in and limited to one turn per tab; use a new tab for another prompt. It does not satisfy the supported multi-turn lane acceptance.
 
 ## External agent connections (experimental)
 

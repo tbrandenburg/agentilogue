@@ -9,6 +9,7 @@ type SessionControlsContextValue = {
   hasOpenAIKey: boolean;
   hasOpenCodeApi: boolean;
   hasCodexApi?: boolean;
+  hasCodexNativeApi?: boolean;
   providerControls?: ReactNode;
   onChange: (patch: Partial<SessionControlsConfig>) => void;
 };
@@ -34,6 +35,7 @@ export function AgentilogueSessionControlsSlot() {
       hasOpenAIKey={value.hasOpenAIKey}
       hasOpenCodeApi={value.hasOpenCodeApi}
       hasCodexApi={value.hasCodexApi}
+      hasCodexNativeApi={value.hasCodexNativeApi}
       providerControls={value.providerControls}
       onChange={value.onChange}
     />
