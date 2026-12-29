@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { createSpikeHandler } from "./http";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createSpikeHandler, prepareCodexDirectory } from "./http";
 import { Denied, type McpAppsGateway } from "./gateway";
 import { MAX_REQUEST_BYTES } from "./policy";
 
@@ -168,4 +171,39 @@ it("answers a null or malformed origin/referer with 403, never a 500", async () 
   for (const headers of [{ origin: "null" }, { referer: "not a url" }] as Record<string, string>[])
     assert.equal((await handler(post({ ...headers, "x-spike-session": "good" }))).status, 403);
   assert.equal((await handler(post({ ...local, "x-spike-session": "good" }))).status, 200);
+});
+
+it("preserves caller-owned native Codex configuration and keeps the fixture default", async () => {
+  const root = await mkdtemp(join(tmpdir(), "codex-preview-config-"));
+  try {
+    const config = join(root, "home", "config.toml");
+    const { home, cwd } = await prepareCodexDirectory(root, true);
+    assert.equal(home, join(root, "home"));
+    assert.equal(cwd, join(root, "workspace"));
+    const fixture = await readFile(config, "utf8");
+    assert.match(fixture, /\[mcp_servers\.fixture\]/);
+    const supplied = '# preserve exact bytes\n[mcp_servers.example]\ncommand = "example"\n';
+    await writeFile(config, supplied);
+    await prepareCodexDirectory(root, true);
+    assert.equal(await readFile(config, "utf8"), supplied);
+    await prepareCodexDirectory(root, false);
+    assert.equal(await readFile(config, "utf8"), fixture);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("rejects a caller-owned config path that is not a regular file", async () => {
+  const root = await mkdtemp(join(tmpdir(), "codex-preview-config-"));
+  try {
+    const home = join(root, "home");
+    await mkdir(home);
+    const target = join(root, "target.toml");
+    await writeFile(target, "unchanged");
+    await symlink(target, join(home, "config.toml"));
+    await assert.rejects(prepareCodexDirectory(root, true));
+    assert.equal(await readFile(target, "utf8"), "unchanged");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

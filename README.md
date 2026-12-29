@@ -97,6 +97,38 @@ Select **opencode (ACP)** under **Run with** after restarting. Read the [ACP API
 
 Follow the [Codex ACP setup and limits](docs/codex-acp.md) to install pinned runtimes and configure server-side credentials, executable and project directory. Codex is disabled by default; its native sandbox and permissions govern tools.
 
+## Codex Native — Preview
+
+For local development only, launch the existing flag-gated native App Server preview:
+
+```bash
+make run-native
+```
+
+Open [the preview](http://127.0.0.1:8020/spikes/codex-mcp-apps?mode=turn) (or set `PORT` to an unused port). Stop an existing development server first; ordinary `make run` does not expose the preview.
+
+Codex owns MCP connections. Supply a disposable, caller-owned directory via
+`AGENTILOGUE_SPIKE_CODEX_DIR`, containing `home/config.toml` in standard Codex format:
+
+```toml
+[mcp_servers.example]
+command = "node"
+args = ["/absolute/path/to/your-mcp-server.js"]
+```
+
+The preview preserves that file; without a supplied configuration, the existing
+deterministic counter fixture is used for testing at `/spikes/codex-mcp-apps`.
+Use only trusted local server commands and synthetic/public data. Do not point
+the preview at your normal Codex home or place credentials in the TOML file.
+
+Real turns are disabled by default. They require separate acceptance of the
+actual host isolation boundary and explicit approval, then
+`AGENTILOGUE_SPIKE_CODEX_REAL_TURN=1` and a caller-prepared temporary
+credential home conforming to [ADR 0003](docs/decisions/0003-codex-native-mcp-apps-boundary.md).
+The launcher does not copy credentials, start a model turn, or add Native Codex
+to **Run with**. Browser guest network isolation is not yet verified for ordinary
+networked hosts; this is not a supported deployment.
+
 ## External agent connections (experimental)
 
 Start a compatible backend on loopback or use a remote HTTPS one. Configure model credentials there; no extra app environment variables are needed.
@@ -121,7 +153,7 @@ See the [AG-UI guide](docs/ag-ui.md) and [A2A guide](docs/a2a.md) for supported 
 
 See each integration guide for its authorization, cancellation and recovery limits.
 
-The flag-gated Codex native MCP Apps spike is not a supported lane; its proposed security boundary is recorded in [ADR 0003](docs/decisions/0003-codex-native-mcp-apps-boundary.md).
+The flag-gated Codex Native preview is not a supported lane; its bounded experimental security boundary is recorded in [ADR 0003](docs/decisions/0003-codex-native-mcp-apps-boundary.md).
 
 ## Architecture
 

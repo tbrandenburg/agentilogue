@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { isTrustedLocalRequest } from "@/lib/agent/http-handlers";
@@ -107,28 +107,40 @@ export const createSpikeHandler =
 
 let shared: Promise<McpAppsGateway> | undefined;
 
-// Disposable CODEX_HOME + workspace; Codex runs the fixture MCP server from this config.
-// Default: a fixed dir without credentials. Real-turn mode (REAL_TURN=1) requires a caller-owned
-// AGENTILOGUE_SPIKE_CODEX_DIR whose `home/auth.json` the caller prepared and will delete (see
-// credential-home.ts); this server never sees the original credential path and never copies it.
+// Only an explicitly selected caller-owned directory may supply its own config.
+export async function prepareCodexDirectory(root: string, preserveConfig: boolean) {
+  const home = path.join(root, "home");
+  const cwd = path.join(root, "workspace");
+  await mkdir(home, { recursive: true, mode: 0o700 });
+  await mkdir(cwd, { recursive: true });
+  const config = path.join(home, "config.toml");
+  const fixture = path.join(process.cwd(), "lib/agent/codex-app-server-spike/fixture-server.ts");
+  const contents = `[mcp_servers.${FIXTURE_SERVER}]\ncommand = "node"\nargs = [${JSON.stringify(fixture)}]\n`;
+  try {
+    await writeFile(config, contents, { flag: preserveConfig ? "wx" : "w", mode: 0o600 });
+  } catch (error) {
+    if (
+      !preserveConfig ||
+      (error as NodeJS.ErrnoException).code !== "EEXIST" ||
+      !(await lstat(config)).isFile()
+    )
+      throw error;
+  }
+  return { home, cwd };
+}
+
+// Real turns require a caller-owned temporary directory with caller-prepared credentials.
+// The server never reads the original credential path or copies the user's profile.
 export const sharedGateway = () => {
   shared ??= (async () => {
     const real = realTurnEnabled();
     const callerDir = process.env.AGENTILOGUE_SPIKE_CODEX_DIR;
     if (real && !callerDir) throw new Error(`${REAL_TURN} requires AGENTILOGUE_SPIKE_CODEX_DIR`);
     const root = callerDir ?? "/tmp/opencode/codex-mcp-apps-spike";
-    const home = path.join(root, "home");
-    const cwd = path.join(root, "workspace");
-    await mkdir(home, { recursive: true, mode: 0o700 });
-    await mkdir(cwd, { recursive: true });
-    const fixture = path.join(process.cwd(), "lib/agent/codex-app-server-spike/fixture-server.ts");
-    await writeFile(
-      path.join(home, "config.toml"),
-      `[mcp_servers.${FIXTURE_SERVER}]\ncommand = "node"\nargs = [${JSON.stringify(fixture)}]\n`,
-    );
+    const { home, cwd } = await prepareCodexDirectory(root, !!callerDir);
     const client = await spawnCodexAppServer({
       codexHome: home,
-      ...(real ? { homeDir: root } : {}),
+      ...(callerDir ? { homeDir: root } : {}),
       onExit: () => {
         shared = undefined;
       },
