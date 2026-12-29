@@ -107,7 +107,8 @@ export const createSpikeHandler =
   (gateway: () => Promise<McpAppsGateway>, enabled: () => boolean = spikeEnabled) =>
   async (request: Request): Promise<Response> => {
     if (!enabled()) return json({ error: "not found" }, 404);
-    if (!isTrustedLocalRequest(request, true, trustedNativeOrigin())) return json({ error: "forbidden" }, 403);
+    if (!isTrustedLocalRequest(request, true, trustedNativeOrigin()))
+      return json({ error: "forbidden" }, 403);
     const token = request.headers.get("x-spike-session");
     try {
       const owner = originOf(request);
