@@ -12,7 +12,9 @@ export function Demo({ fixture, canSend }: { fixture: boolean; canSend: boolean 
       {!fixture && (
         <header className="text-muted-foreground flex items-center justify-between border-b px-4 py-2 text-sm">
           <span>Codex Native — Preview</span>
-          {!canSend && <span>Real turns disabled</span>}
+          <span>
+            {canSend ? "Trusted local only · Network isolation unverified" : "Real turns disabled"}
+          </span>
         </header>
       )}
       <div className="min-h-0 flex-1">

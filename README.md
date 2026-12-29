@@ -99,16 +99,17 @@ Follow the [Codex ACP setup and limits](docs/codex-acp.md) to install pinned run
 
 ## Codex Native — Preview
 
-For local development only, launch the existing flag-gated native App Server preview:
+For trusted-local experimentation, register MCP servers in your ordinary Codex configuration and launch:
 
 ```bash
 make run-native
 ```
 
-Open [the preview](http://127.0.0.1:8020/spikes/codex-mcp-apps?mode=turn) (or set `PORT` to an unused port). Stop an existing development server first; ordinary `make run` does not expose the preview.
+Open [the preview](http://127.0.0.1:8020/spikes/codex-mcp-apps?mode=turn) (or set `PORT` to an unused port). Stop an existing development server first. Ordinary `make run` does not expose the preview.
 
-Codex owns MCP connections. Supply a disposable, caller-owned directory via
-`AGENTILOGUE_SPIKE_CODEX_DIR`, containing `home/config.toml` in standard Codex format:
+The launcher listens on loopback only and selects your existing `CODEX_HOME` (default `~/.codex`). Codex uses its own authentication, configuration and MCP connections. Agentilogue does not copy credentials, modify the profile, or manage MCP registration. Codex may update its own profile during use. To select a different already-authenticated profile, run `CODEX_HOME=/absolute/path/to/profile make run-native`.
+
+For example, add a trusted local server to the selected profile's standard `config.toml`:
 
 ```toml
 [mcp_servers.example]
@@ -116,18 +117,9 @@ command = "node"
 args = ["/absolute/path/to/your-mcp-server.js"]
 ```
 
-The preview preserves that file; without a supplied configuration, the existing
-deterministic counter fixture is used for testing at `/spikes/codex-mcp-apps`.
-Use only trusted local server commands and synthetic/public data. Do not point
-the preview at your normal Codex home or place credentials in the TOML file.
+**Experimental, not a supported lane.** Launching this preview opts into real turns using the selected profile's native permissions. Use only trusted MCP servers and synthetic/public data; guest network isolation is not verified. Do not expose it through a proxy or use it on a shared host. The fixture route is unavailable with an existing profile.
 
-Real turns are disabled by default. They require separate acceptance of the
-actual host isolation boundary and explicit approval, then
-`AGENTILOGUE_SPIKE_CODEX_REAL_TURN=1` and a caller-prepared temporary
-credential home conforming to [ADR 0003](docs/decisions/0003-codex-native-mcp-apps-boundary.md).
-The launcher does not copy credentials, start a model turn, or add Native Codex
-to **Run with**. Browser guest network isolation is not yet verified for ordinary
-networked hosts; this is not a supported deployment.
+For credential-free diagnostics, run `AGENTILOGUE_SPIKE_CODEX_REAL_TURN=0 make run-native` and open `/spikes/codex-mcp-apps`. Existing caller-prepared test directories (`AGENTILOGUE_SPIKE_CODEX_DIR`) retain the prior isolated test behavior. See [ADR 0003](docs/decisions/0003-codex-native-mcp-apps-boundary.md). This does not enable Native Codex in **Run with**.
 
 ## External agent connections (experimental)
 

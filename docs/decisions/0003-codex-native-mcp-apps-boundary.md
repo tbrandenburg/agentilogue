@@ -1,5 +1,7 @@
 # ADR 0003: Codex native MCP Apps run behind an app-owned gateway
 
+**Local preview addendum (2026-12-29):** `make run-native` deliberately selects the existing `CODEX_HOME` (or `~/.codex`) and enables real turns on loopback only. No credential copying or profile writes by Agentilogue; Codex owns profile updates and native permissions. The old disposable test directory remains available; fixture starts are rejected against existing profiles. This is a trusted-local evaluation concession, not network isolation acceptance or a supported Run with lane. Existing-profile authenticated behavior requires human verification.
+
 **Status:** Accepted (2026-12-28) for the bounded, flag-gated, single-user trusted-local PoC only. Genuine plugin/connector MCP Apps and real-world product value remain unverified (see [Acceptance scope](#acceptance-scope-issue-151))
 **Date:** 2026-12-27
 **Related:** [Issue #147](https://github.com/tbrandenburg/agentilogue/issues/147), [Issue #143](https://github.com/tbrandenburg/agentilogue/issues/143), [Issue #148](https://github.com/tbrandenburg/agentilogue/issues/148), [spike report](../spikes/issue-143-codex-mcp-apps.md), [ADR 0001](0001-agent-integration-lanes.md)

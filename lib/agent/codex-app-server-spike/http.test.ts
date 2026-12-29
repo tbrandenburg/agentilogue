@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSpikeHandler, prepareCodexDirectory } from "./http";
+import { createSpikeHandler, prepareCodexDirectory, resolveCodexDirectory } from "./http";
 import { Denied, type McpAppsGateway } from "./gateway";
 import { MAX_REQUEST_BYTES } from "./policy";
 
@@ -205,5 +205,45 @@ it("rejects a caller-owned config path that is not a regular file", async () => 
     assert.equal(await readFile(target, "utf8"), "unchanged");
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("uses a deliberately selected existing Codex profile without modifying it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "codex-preview-profile-"));
+  try {
+    const config = join(root, "config.toml");
+    const auth = join(root, "auth.json");
+    await writeFile(config, "# caller-owned profile");
+    await writeFile(auth, "synthetic credential");
+    const resolved = await resolveCodexDirectory(true, undefined, root);
+    assert.equal(resolved.home, root);
+    assert.equal(resolved.homeDir, undefined);
+    assert.equal(await readFile(config, "utf8"), "# caller-owned profile");
+    assert.equal(await readFile(auth, "utf8"), "synthetic credential");
+    await assert.rejects(resolveCodexDirectory(false, undefined, root));
+    await assert.rejects(resolveCodexDirectory(true, root, root));
+    await assert.rejects(resolveCodexDirectory(true, undefined, join(root, "missing")));
+    await assert.rejects(resolveCodexDirectory(true, undefined, "relative"));
+    await assert.rejects(resolveCodexDirectory(true));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("does not start the fixture against an existing Codex profile", async () => {
+  const key = "AGENTILOGUE_SPIKE_CODEX_PROFILE";
+  const previous = process.env[key];
+  process.env[key] = "/synthetic/profile";
+  try {
+    let built = 0;
+    const handler = createSpikeHandler(
+      async () => (built++, gateway),
+      () => true,
+    );
+    assert.equal((await handler(post(local, { method: "spike/start" }))).status, 404);
+    assert.equal(built, 0);
+  } finally {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
   }
 });
