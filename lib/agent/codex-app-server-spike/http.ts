@@ -1,4 +1,4 @@
-import { lstat, mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { isTrustedLocalRequest } from "@/lib/agent/http-handlers";
@@ -9,6 +9,7 @@ import { HostRequest, MAX_REQUEST_BYTES } from "./policy";
 export const SPIKE_FLAG = "AGENTILOGUE_SPIKE_CODEX_MCP_APPS";
 export const REAL_TURN = "AGENTILOGUE_SPIKE_CODEX_REAL_TURN";
 const MODEL = "AGENTILOGUE_SPIKE_CODEX_MODEL";
+export const selectedCodexProfile = () => process.env.AGENTILOGUE_SPIKE_CODEX_PROFILE || undefined;
 export const realTurnEnabled = () => process.env[REAL_TURN] === "1";
 export const spikeEnabled = () => process.env[SPIKE_FLAG] === "1";
 
@@ -81,6 +82,8 @@ export const createSpikeHandler =
         )
       )
         throw new Denied("unsupported method", 400);
+      if (Start.safeParse(body).success && selectedCodexProfile())
+        return json({ error: "fixture unavailable with an existing Codex profile" }, 404);
       const api = await gateway();
       if (Start.safeParse(body).success)
         return json(await api.start(owner, FIXTURE_SERVER, FIXTURE_TOOL));
@@ -129,18 +132,33 @@ export async function prepareCodexDirectory(root: string, preserveConfig: boolea
   return { home, cwd };
 }
 
-// Real turns require a caller-owned temporary directory with caller-prepared credentials.
-// The server never reads the original credential path or copies the user's profile.
+// A deliberately selected existing profile is passed to Codex, never copied or written by Agentilogue.
+export async function resolveCodexDirectory(real: boolean, callerDir?: string, profile?: string) {
+  if (profile) {
+    if (!real || callerDir)
+      throw new Error("existing Codex profile requires real turns and no test directory");
+    if (!path.isAbsolute(profile) || !(await stat(profile)).isDirectory())
+      throw new Error("existing Codex profile must be an absolute directory");
+    return { home: profile, cwd: "/tmp/opencode/codex-mcp-apps-spike/workspace", homeDir: undefined };
+  }
+  if (real && !callerDir) throw new Error(`${REAL_TURN} requires a selected profile or test directory`);
+  const root = callerDir ?? "/tmp/opencode/codex-mcp-apps-spike";
+  return { ...(await prepareCodexDirectory(root, !!callerDir)), homeDir: callerDir };
+}
+
 export const sharedGateway = () => {
   shared ??= (async () => {
     const real = realTurnEnabled();
     const callerDir = process.env.AGENTILOGUE_SPIKE_CODEX_DIR;
-    if (real && !callerDir) throw new Error(`${REAL_TURN} requires AGENTILOGUE_SPIKE_CODEX_DIR`);
-    const root = callerDir ?? "/tmp/opencode/codex-mcp-apps-spike";
-    const { home, cwd } = await prepareCodexDirectory(root, !!callerDir);
+    const { home, cwd, homeDir } = await resolveCodexDirectory(
+      real,
+      callerDir,
+      selectedCodexProfile(),
+    );
+    await mkdir(cwd, { recursive: true });
     const client = await spawnCodexAppServer({
       codexHome: home,
-      ...(callerDir ? { homeDir: root } : {}),
+      ...(homeDir ? { homeDir } : {}),
       onExit: () => {
         shared = undefined;
       },

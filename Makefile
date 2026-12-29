@@ -7,7 +7,14 @@ run:
 
 run-native:
 	@printf 'Codex Native — Preview: http://127.0.0.1:$(PORT)/spikes/codex-mcp-apps?mode=turn\n'
-	AGENTILOGUE_SPIKE_CODEX_MCP_APPS=1 AGENTILOGUE_SPIKE_CODEX_REAL_TURN="$${AGENTILOGUE_SPIKE_CODEX_REAL_TURN:-0}" bun run dev -- --port $(PORT)
+	@if [ -n "$${AGENTILOGUE_SPIKE_CODEX_DIR:-}" ] || [ "$${AGENTILOGUE_SPIKE_CODEX_REAL_TURN:-1}" != 1 ]; then \
+		AGENTILOGUE_SPIKE_CODEX_PROFILE= AGENTILOGUE_SPIKE_CODEX_MCP_APPS=1 AGENTILOGUE_SPIKE_CODEX_REAL_TURN="$${AGENTILOGUE_SPIKE_CODEX_REAL_TURN:-0}" bun run dev -- --port $(PORT) --hostname 127.0.0.1; \
+	else \
+		profile="$${CODEX_HOME:-$$HOME/.codex}"; \
+		test -d "$$profile" || { printf 'Codex profile not found: %s\n' "$$profile" >&2; exit 1; }; \
+		printf 'Trusted-local preview using %s; guest network isolation is unverified.\n' "$$profile"; \
+		AGENTILOGUE_SPIKE_CODEX_MCP_APPS=1 AGENTILOGUE_SPIKE_CODEX_REAL_TURN=1 AGENTILOGUE_SPIKE_CODEX_PROFILE="$$profile" bun run dev -- --port $(PORT) --hostname 127.0.0.1; \
+	fi
 
 stop:
 	fuser -k $(PORT)/tcp
