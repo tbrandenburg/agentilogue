@@ -1,9 +1,13 @@
-.PHONY: run stop format lint audit test build release publish assistant-ui-upstream-check e2e-heym
+.PHONY: run run-native stop format lint audit test build release publish assistant-ui-upstream-check e2e-heym
 
 PORT ?= 8020
 
 run:
 	bun run dev -- --port $(PORT)
+
+run-native:
+	@printf 'Codex Native — Preview: http://127.0.0.1:$(PORT)/spikes/codex-mcp-apps?mode=turn\n'
+	AGENTILOGUE_SPIKE_CODEX_MCP_APPS=1 AGENTILOGUE_SPIKE_CODEX_REAL_TURN="$${AGENTILOGUE_SPIKE_CODEX_REAL_TURN:-0}" bun run dev -- --port $(PORT)
 
 stop:
 	fuser -k $(PORT)/tcp

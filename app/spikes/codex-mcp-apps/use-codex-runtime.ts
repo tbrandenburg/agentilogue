@@ -36,7 +36,7 @@ const json = async <T>(res: Response): Promise<T> => {
 
 // Stock assistant-ui wiring: an external-store runtime fed by the gateway's poll, MCP App parts
 // rendered by McpAppRenderer, approvals answered through the runtime's tool-approval path.
-export function useCodexRuntime(fixture: boolean) {
+export function useCodexRuntime(fixture: boolean, canSend: boolean) {
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   useEffect(() => {
     const root = document.documentElement;
@@ -124,7 +124,7 @@ export function useCodexRuntime(fixture: boolean) {
   const onNew = useCallback(
     async (message: AppendMessage) => {
       const prompt = message.content.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
-      if (starting.current || tokenRef.current) return; // one turn per session; no duplicate runs
+      if (!canSend || starting.current || tokenRef.current) return; // one turn per session; no duplicate runs
       starting.current = true;
       try {
         await begin(prompt);
@@ -137,7 +137,7 @@ export function useCodexRuntime(fixture: boolean) {
         starting.current = false;
       }
     },
-    [begin],
+    [begin, canSend],
   );
   const onCancel = useCallback(async () => {
     await call(tokenRef.current, { method: "session/interrupt" });
@@ -174,7 +174,7 @@ export function useCodexRuntime(fixture: boolean) {
     messages: useMemo(() => project(view), [view]),
     convertMessage: (message) => message,
     isRunning: isRunning(view),
-    isSendDisabled: fixture || token !== undefined,
+    isSendDisabled: fixture || !canSend || token !== undefined,
     unstable_enableToolInvocations: false,
     onNew,
     onCancel,
