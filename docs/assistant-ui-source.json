@@ -2,8 +2,8 @@
   "formatter": "oxfmt@0.68.0",
   "upstream": {
     "repository": "assistant-ui/assistant-ui",
-    "commit": "de4584cd326dca5c022242d576d6ef37cf5aafa9",
-    "tag": "@assistant-ui/react@0.16.0"
+    "commit": "564d86e88a2bdba57ae549b051bc78e250d46f69",
+    "tag": "@assistant-ui/react@0.16.1"
   },
   "files": [
     {
@@ -19,7 +19,7 @@
     {
       "path": "components/assistant-ui/upstream/elements/attachment.shared.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/attachment.shared.tsx",
-      "upstreamBlob": "a98c8f649fff78709a8603438f9c2e7005849b2d"
+      "upstreamBlob": "3f207944b4788e5e441c1878b5f640a19d31396b"
     },
     {
       "path": "components/assistant-ui/upstream/elements/collapsible-root.tsx",
@@ -116,8 +116,8 @@
     {
       "path": "components/assistant-ui/elements/thread.aui.tsx",
       "upstreamPath": "packages/ui/src/components/react/assistant-ui/elements/thread.aui.tsx",
-      "upstreamBlob": "24df040167d16f0ad3ddc5a52d68bff068550703",
-      "formattedSha256": "39a2948f999fcdcff13154f2f841ee5968f3508f124478caef553589aed47226",
+      "upstreamBlob": "b2dea619f23afe576bd8f5b1150859d7176f55d6",
+      "formattedSha256": "ea5e39f236e8f5ab7f7132268384f31c2fa29e510d132f914079daa54a57507a",
       "approvedPatches": [
         {
           "name": "External agent content slots",

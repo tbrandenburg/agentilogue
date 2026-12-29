@@ -37,6 +37,15 @@ const json = async <T>(res: Response): Promise<T> => {
 // Stock assistant-ui wiring: an external-store runtime fed by the gateway's poll, MCP App parts
 // rendered by McpAppRenderer, approvals answered through the runtime's tool-approval path.
 export function useCodexRuntime(fixture: boolean) {
+  const [theme, setTheme] = useState<"light" | "dark">("dark");
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () => setTheme(root.classList.contains("dark") ? "dark" : "light");
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    return () => observer.disconnect();
+  }, []);
   const [token, setToken] = useState<string>();
   const [view, setView] = useState<View>({ seen: [], answers: new Map() });
   const tokenRef = useRef<string | undefined>(undefined);
@@ -176,6 +185,7 @@ export function useCodexRuntime(fixture: boolean) {
       AuiConfig({
         tools: Tools({
           mcpApp: McpAppRenderer({
+            hostContext: { theme },
             host: McpAppsRemoteHost({
               url: ENDPOINT,
               headers: (): Record<string, string> =>
@@ -184,7 +194,7 @@ export function useCodexRuntime(fixture: boolean) {
           }),
         }),
       }),
-    [],
+    [theme],
   );
   return { runtime, config };
 }
