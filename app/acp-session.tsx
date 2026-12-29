@@ -47,6 +47,7 @@ export type AcpSessionRuntimeProps = {
   readonly hasOpenAIKey: boolean;
   readonly hasOpenCodeApi: boolean;
   readonly hasCodexApi?: boolean;
+  readonly hasCodexNativeApi?: boolean;
   readonly isActive: boolean;
   readonly onUpdate: (patch: Partial<Session>) => void;
   readonly onRunningChange: (id: string, running: boolean) => void;
@@ -57,6 +58,7 @@ export function AcpSessionRuntime({
   hasOpenAIKey,
   hasOpenCodeApi,
   hasCodexApi,
+  hasCodexNativeApi,
   isActive,
   onUpdate,
   onRunningChange,
@@ -419,6 +421,7 @@ export function AcpSessionRuntime({
         hasOpenAIKey={hasOpenAIKey}
         hasOpenCodeApi={hasOpenCodeApi}
         hasCodexApi={hasCodexApi}
+        hasCodexNativeApi={hasCodexNativeApi}
         providerControls={configControls}
         onChange={onUpdate}
       >

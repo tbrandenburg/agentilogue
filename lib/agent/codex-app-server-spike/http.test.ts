@@ -3,7 +3,12 @@ import { it } from "node:test";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSpikeHandler, prepareCodexDirectory, resolveCodexDirectory } from "./http";
+import {
+  createSpikeHandler,
+  nativePreviewAvailable,
+  prepareCodexDirectory,
+  resolveCodexDirectory,
+} from "./http";
 import { Denied, type McpAppsGateway } from "./gateway";
 import { MAX_REQUEST_BYTES } from "./policy";
 
@@ -245,5 +250,61 @@ it("does not start the fixture against an existing Codex profile", async () => {
   } finally {
     if (previous === undefined) delete process.env[key];
     else process.env[key] = previous;
+  }
+});
+
+it("offers the preview locally and accepts remote origins only with explicit proxy trust", async () => {
+  const root = await mkdtemp(join(tmpdir(), "codex-native-origin-"));
+  const env = {
+    AGENTILOGUE_SPIKE_CODEX_MCP_APPS: "1",
+    AGENTILOGUE_SPIKE_CODEX_REAL_TURN: "1",
+    AGENTILOGUE_SPIKE_CODEX_PROFILE: root,
+    AGENTILOGUE_SPIKE_CODEX_TRUSTED_PROXY: "0",
+    AGENT_TRUSTED_LOCAL: "1",
+    AGENT_TRUSTED_APP_ORIGIN: "https://chat.example.org",
+  };
+  const saved = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  try {
+    let built = 0;
+    const handler = createSpikeHandler(async () => {
+      built++;
+      return { ...gateway, poll: () => ({ approvals: [], turn: undefined }) };
+    });
+    const proxy = {
+      host: "chat.example.org",
+      origin: "https://chat.example.org",
+      "x-forwarded-host": "chat.example.org",
+      "x-forwarded-proto": "https",
+    };
+    const poll = { method: "session/poll" };
+    assert.equal(nativePreviewAvailable(new Headers({ host: "127.0.0.1:8143" })), true);
+    assert.equal(nativePreviewAvailable(new Headers(proxy)), false);
+    assert.equal((await handler(post(proxy, poll))).status, 403);
+    assert.equal(built, 0);
+    process.env.AGENTILOGUE_SPIKE_CODEX_TRUSTED_PROXY = "1";
+    assert.equal(nativePreviewAvailable(new Headers(proxy)), true);
+    assert.equal((await handler(post(proxy, poll))).status, 200);
+    assert.equal(
+      (await handler(post({ ...proxy, origin: "https://evil.example" }, poll))).status,
+      403,
+    );
+    assert.equal(
+      (await handler(post({ ...proxy, "x-forwarded-host": "evil.example" }, poll))).status,
+      403,
+    );
+    process.env.AGENT_TRUSTED_LOCAL = "0";
+    assert.equal(nativePreviewAvailable(new Headers(proxy)), false);
+    assert.equal((await handler(post(proxy, poll))).status, 403);
+    process.env.AGENTILOGUE_SPIKE_CODEX_MCP_APPS = "0";
+    assert.equal(nativePreviewAvailable(new Headers(proxy)), false);
+    assert.equal((await handler(post(proxy, poll))).status, 404);
+    assert.equal(built, 1);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(root, { recursive: true, force: true });
   }
 });
