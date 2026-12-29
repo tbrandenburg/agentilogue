@@ -131,6 +131,27 @@ describe("turn terminal outcomes", () => {
     turn.notify("turn/completed", done("completed"));
     const state = turn.state();
     assert.equal(state.status === "done" && state.part?.resourceUri, "ui://s/a.html");
+    assert.deepEqual(state.status === "done" && state.part?.output, {
+      content: [],
+      structuredContent: { n: 1 },
+    });
+  });
+  it("preserves present result metadata", () => {
+    const { rpc } = fake();
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    const result = { content: [], structuredContent: { n: 1 }, _meta: { example: true } };
+    turn.notify("item/completed", {
+      threadId: "th",
+      item: {
+        ...started.item,
+        status: "completed",
+        mcpAppResourceUri: "ui://s/a.html",
+        result,
+      },
+    });
+    turn.notify("turn/completed", done("completed"));
+    const state = turn.state();
+    assert.deepEqual(state.status === "done" && state.part?.output, result);
   });
 });
 
