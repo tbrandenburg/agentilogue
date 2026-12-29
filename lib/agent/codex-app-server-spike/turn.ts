@@ -131,7 +131,12 @@ export const createTurn = (
               serverId: item.server,
               resourceUri: uri,
               text: JSON.stringify(item.result.content),
-              output: item.result,
+              // Codex serializes absent metadata as null; MCP notifications require it omitted.
+              output: {
+                content: item.result.content,
+                structuredContent: item.result.structuredContent,
+                ...(item.result._meta == null ? {} : { _meta: item.result._meta }),
+              },
             },
           }
         : {}),
