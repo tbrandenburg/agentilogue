@@ -139,9 +139,14 @@ export async function resolveCodexDirectory(real: boolean, callerDir?: string, p
       throw new Error("existing Codex profile requires real turns and no test directory");
     if (!path.isAbsolute(profile) || !(await stat(profile)).isDirectory())
       throw new Error("existing Codex profile must be an absolute directory");
-    return { home: profile, cwd: "/tmp/opencode/codex-mcp-apps-spike/workspace", homeDir: undefined };
+    return {
+      home: profile,
+      cwd: "/tmp/opencode/codex-mcp-apps-spike/workspace",
+      homeDir: undefined,
+    };
   }
-  if (real && !callerDir) throw new Error(`${REAL_TURN} requires a selected profile or test directory`);
+  if (real && !callerDir)
+    throw new Error(`${REAL_TURN} requires a selected profile or test directory`);
   const root = callerDir ?? "/tmp/opencode/codex-mcp-apps-spike";
   return { ...(await prepareCodexDirectory(root, !!callerDir)), homeDir: callerDir };
 }
