@@ -9,13 +9,13 @@
         "@agentclientprotocol/sdk": "1.7.0",
         "@ai-sdk/openai": "^4.0.66",
         "@assistant-ui/ai-sdk": "0.0.26",
-        "@assistant-ui/react": "0.16.0",
+        "@assistant-ui/react": "0.16.1",
         "@assistant-ui/react-a2a": "0.2.62",
         "@assistant-ui/react-ag-ui": "0.1.21",
         "@assistant-ui/react-markdown": "0.14.31",
         "@base-ui/react": "^1.9.0",
         "ai": "^7.0.177",
-        "assistant-stream": "0.3.65",
+        "assistant-stream": "0.3.66",
         "class-variance-authority": "^0.7.1",
         "cmdk": "^1.1.1",
         "cn": "^0.3.0",
@@ -45,10 +45,10 @@
     },
   },
   "overrides": {
-    "@assistant-ui/core": "0.3.46",
-    "@assistant-ui/store": "0.3.26",
-    "@assistant-ui/tap": "0.9.29",
-    "assistant-stream": "0.3.65",
+    "@assistant-ui/core": "0.3.48",
+    "@assistant-ui/store": "0.3.27",
+    "@assistant-ui/tap": "0.9.30",
+    "assistant-stream": "0.3.66",
     "cross-spawn": "7.1.2",
     "undici": "^7.30.1",
   },
@@ -79,13 +79,13 @@
 
     "@assistant-ui/ai-sdk": ["@assistant-ui/ai-sdk@0.0.26", "", { "dependencies": { "@ai-sdk/mcp": "^2.0.117", "@ai-sdk/react": "^4.0.205", "@assistant-ui/core": "^0.3.47", "@assistant-ui/store": "^0.3.26", "@assistant-ui/tap": "^0.9.29", "assistant-cloud": "^0.3.4", "assistant-stream": "^0.3.65" }, "peerDependencies": { "@types/react": "*", "ai": "^7.0.101", "react": "^18 || ^19" }, "optionalPeers": ["@types/react", "react"] }, "sha512-2DsIU9leRNri1kDGut10AhsqUzGaSouDFiXt3dZKO0+ft5cMv6Wzo2Fsm6tXd0J3N2c46aWkNIdARaMeh6MWhw=="],
 
-    "@assistant-ui/core": ["@assistant-ui/core@0.3.46", "", { "dependencies": { "assistant-cloud": "^0.3.4", "assistant-stream": "^0.3.65", "nanoid": "^6.0.2" }, "peerDependencies": { "@assistant-ui/store": "^0.3.26", "@assistant-ui/tap": "^0.9.29", "@types/react": "*", "react": "^18 || ^19" }, "optionalPeers": ["@types/react", "react"] }, "sha512-sLwv5O2OxG/CHy8yG/RqwdgQM8l5d5Ajy1gP6x9k27azeZ8T5etJbsfTsqqR33uRj7wuT9xknzDs4qlvYVA8ZQ=="],
+    "@assistant-ui/core": ["@assistant-ui/core@0.3.48", "", { "dependencies": { "assistant-cloud": "^0.3.5", "assistant-stream": "^0.3.66", "nanoid": "^6.0.2" }, "peerDependencies": { "@assistant-ui/store": "^0.3.27", "@assistant-ui/tap": "^0.9.30", "@types/react": "*", "react": "^18 || ^19" }, "optionalPeers": ["@types/react", "react"] }, "sha512-0E74kwJajLrJ12wL+SWXYSfjHEPakO7jNEmPw/wqJ/wJXgN7mFVii7zl+KYtcLPpbYtu9IMlDtWAHqbW2ZMRzw=="],
 
     "@assistant-ui/generative-ui": ["@assistant-ui/generative-ui@0.0.20", "", { "dependencies": { "@types/json-schema": "^7.0.15", "assistant-stream": "^0.3.65" }, "peerDependencies": { "@assistant-ui/react": "^0.15.0 || ^0.16.0", "@types/react": "*", "generative-frame": "^0.0.17", "react": "^18 || ^19", "react-native": "*", "vue": "^3.5.0", "zod": "^4.0.0" }, "optionalPeers": ["@assistant-ui/react", "@types/react", "generative-frame", "react", "react-native", "vue", "zod"] }, "sha512-LT/6jweknUFp/I/k5RkRMKibOb4638/N8KP0+YLx3cjuyl/qoZkUYYy8U3CbXaKHx2sRVW3H270lqYHYhNxlTQ=="],
 
     "@assistant-ui/next": ["@assistant-ui/next@0.0.28", "", { "dependencies": { "@assistant-ui/x-generative-compiler": "^0.0.24" } }, "sha512-BdNYha/b5m2hwXe+hvCkvtQd8JO6KLVyF8KR7r/QtiixPpPX8Ol+k8kmI+eTnmZJOJCfPX0WCbph0yvIrRcpdg=="],
 
-    "@assistant-ui/react": ["@assistant-ui/react@0.16.0", "", { "dependencies": { "@assistant-ui/core": "^0.3.46", "@assistant-ui/store": "^0.3.26", "@assistant-ui/tap": "^0.9.29", "assistant-cloud": "^0.3.4", "assistant-stream": "^0.3.65", "radix-ui": "^1.9.1", "react-textarea-autosize": "^8.5.9", "safe-content-frame": "^0.0.34", "zod": "^4.6.7", "zustand": "^5.1.0" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^18 || ^19", "react-dom": "^18 || ^19" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-QdwIYIfuNUYHuG4hOoSonNM+g9T8EgbBD269nJy5yOV2M1uiX/J3g8X8fxbTC+SHVVf9XoELE/+6ZUNgZpcDOw=="],
+    "@assistant-ui/react": ["@assistant-ui/react@0.16.1", "", { "dependencies": { "@assistant-ui/core": "^0.3.48", "@assistant-ui/store": "^0.3.27", "@assistant-ui/tap": "^0.9.30", "assistant-cloud": "^0.3.5", "assistant-stream": "^0.3.66", "radix-ui": "^1.9.1", "react-textarea-autosize": "^8.5.9", "safe-content-frame": "^0.0.34", "zod": "^4.6.7", "zustand": "^5.1.0" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^18 || ^19", "react-dom": "^18 || ^19" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-bkZdrSaamQ20WDMLD7Y8sFaeBObihYQyp70uSEjkOXOU86hT9Z5B45hOHkGArDc9V9nNgUaw4eA1NllWgzLapw=="],
 
     "@assistant-ui/react-a2a": ["@assistant-ui/react-a2a@0.2.62", "", { "dependencies": { "@assistant-ui/core": "^0.3.47", "@assistant-ui/generative-ui": "^0.0.20", "assistant-stream": "^0.3.65" }, "peerDependencies": { "@assistant-ui/store": "^0.3.26", "@assistant-ui/tap": "^0.9.29", "@types/react": "*", "react": "^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-pwsbH1+bOrWgjIZHY0mFXxzhCAaLAs05ZRzr7IQH87nRRVK9xujuGTcOY+APgFTIiG/t+O6ZjGxrp3yW5+Eo6Q=="],
 
@@ -93,9 +93,9 @@
 
     "@assistant-ui/react-markdown": ["@assistant-ui/react-markdown@0.14.31", "", { "dependencies": { "@radix-ui/react-primitive": "^2.2.4", "@types/hast": "^3.0.5", "classnames": "^2.5.1", "micromark-util-html-tag-name": "^2.0.1", "react-markdown": "^10.1.0" }, "peerDependencies": { "@assistant-ui/react": "^0.15.0 || ^0.16.0", "@types/react": "*", "react": "^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-l93E2MwrBMVoEVbS4QgNLL1pwVJ0Uuxu3lupw+o0SaWosmuiRTBHteca7rokIxPZM4jvYlM9dMqkTY6/9eSQpQ=="],
 
-    "@assistant-ui/store": ["@assistant-ui/store@0.3.26", "", { "peerDependencies": { "@assistant-ui/tap": "^0.9.28", "@types/react": "*", "react": "^18 || ^19" }, "optionalPeers": ["@types/react", "react"] }, "sha512-4wkdkBcHzkdxL8cltYTvqMrxSTRS9ZhU+pdfGdBYxSEfveydW+rzABw+TQLqJdTXphQpBszl7+8qSynPj948Ag=="],
+    "@assistant-ui/store": ["@assistant-ui/store@0.3.27", "", { "peerDependencies": { "@assistant-ui/tap": "^0.9.30", "@types/react": "*", "react": "^18 || ^19" }, "optionalPeers": ["@types/react", "react"] }, "sha512-P/jtJgjIuHo3qk9jftKMpyh/bYY53WkZv1emUBamvxw3xezIbXno9yejwHB/L32BT8cDEHZOJUBTGRlO/+3PPA=="],
 
-    "@assistant-ui/tap": ["@assistant-ui/tap@0.9.29", "", { "peerDependencies": { "@types/react": "*", "react": "^18 || ^19" }, "optionalPeers": ["@types/react", "react"] }, "sha512-xmDNdFqYgb1AfdFw2gzIEnj24jXZNwqPoWqnj8Ubf8qLd0cJTlQdYAQaKjftn8503WjfuRoULDMSq9XWKNIiag=="],
+    "@assistant-ui/tap": ["@assistant-ui/tap@0.9.30", "", { "peerDependencies": { "@types/react": "*", "react": "^18 || ^19" }, "optionalPeers": ["@types/react", "react"] }, "sha512-iMKnm2RVH5haJG/zlIdF0qJpH/Lwqur0NCiHSbiuB9vvNKvuK0IckTI+6QQahhkD3yzWmtDeYPRKNYz5eVW6HQ=="],
 
     "@assistant-ui/x-generative-compiler": ["@assistant-ui/x-generative-compiler@0.0.24", "", { "dependencies": { "@babel/generator": "^7.29.15", "@babel/parser": "^7.29.15", "@babel/traverse": "^7.29.15", "@babel/types": "^7.29.15", "semver": "^7.8.6" } }, "sha512-oZhTlw6ODf0sbumCiZ7Uc6KI7P522EAbDhTVCLvS9aSeOh3OJ6br2dwQI89lcR9g9dSzyTKLIg23CZIsZtFqaw=="],
 
@@ -525,7 +525,7 @@
 
     "assistant-cloud": ["assistant-cloud@0.3.4", "", { "dependencies": { "assistant-stream": "^0.3.65" }, "peerDependencies": { "@opentelemetry/api": "^1.9.0", "@opentelemetry/exporter-trace-otlp-http": ">=0.200.0", "@opentelemetry/sdk-trace-base": "^2.1.0", "ai": "^6.0.0 || ^7.0.0" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/exporter-trace-otlp-http", "@opentelemetry/sdk-trace-base", "ai"] }, "sha512-kofrccFnSqUj2/SABMRyrX67sySEwGviVCubk0A3o0JfVWwg4M0HMAK5o3uBKosRaW+4He/WtHGeKJtZQtRCvA=="],
 
-    "assistant-stream": ["assistant-stream@0.3.65", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "@types/json-schema": "^7.0.15", "nanoid": "^6.0.2", "secure-json-parse": "^4.1.1" }, "peerDependencies": { "ai": "^6.0.0 || ^7.0.0", "ioredis": "^5.10.1 || ^6.0.0", "redis": "^5.12.1" }, "optionalPeers": ["ai", "ioredis", "redis"] }, "sha512-YZAY5YOu/6yBbKiDJZ1qcz2e93sA4yLUP8CQYkQSL5tmTR2tlHrB8yW7O4rEr8Pyp5DpphGNqWUUe3aZTiAZYQ=="],
+    "assistant-stream": ["assistant-stream@0.3.66", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "@types/json-schema": "^7.0.15", "nanoid": "^6.0.2", "secure-json-parse": "^4.1.1" }, "peerDependencies": { "ai": "^6.0.0 || ^7.0.0", "ioredis": "^5.10.1 || ^6.0.0", "redis": "^5.12.1" }, "optionalPeers": ["ai", "ioredis", "redis"] }, "sha512-VTJ1t0cxSnSd3Q7zC8rXaebAwB+pYHdagdS7J+AkqYbujqXhon4q2VIwk24T1vXb+eeO1R9ob7I1FAleke2owQ=="],
 
     "bail": ["bail@2.0.2", "", {}, "sha512-0xO6mYd7JB2YesxDKplafRpsiOzPt9V02ddPCLbY1xYGPOX24NTyN50qnUxgCPcSoYMhKpAuBTjQoRZCAkUDRw=="],
 
@@ -924,6 +924,10 @@
     "@ai-sdk/react/@ai-sdk/provider-utils": ["@ai-sdk/provider-utils@5.0.99", "", { "dependencies": { "@ai-sdk/provider": "4.0.43", "@standard-schema/spec": "^1.1.0", "@workflow/serde": "4.1.0", "eventsource-parser": "^3.1.1" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-ipq+05Rc8X9CrtCHGBi/t9HUs6BQpW7rlAKp9ddCuJufNufdcbO7adsywg/FUswF0mzap+sGDrdls1K0PoYMlg=="],
 
     "@ai-sdk/react/ai": ["ai@7.1.20", "", { "dependencies": { "@ai-sdk/gateway": "4.0.180", "@ai-sdk/provider": "4.0.43", "@ai-sdk/provider-utils": "5.0.99" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-G9WB3ySgM3Bz+0YsHcupuokODZAZucSgMZFXwa7GV8MjxD0njAM6lTabQ7n1K8YMpzTmvNUJtJ1Jgw0T6yIZsg=="],
+
+    "@assistant-ui/core/assistant-cloud": ["assistant-cloud@0.3.5", "", { "dependencies": { "assistant-stream": "^0.3.66" }, "peerDependencies": { "@opentelemetry/api": "^1.9.0", "@opentelemetry/exporter-trace-otlp-http": ">=0.200.0", "@opentelemetry/sdk-trace-base": "^2.1.0", "ai": "^6.0.0 || ^7.0.0" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/exporter-trace-otlp-http", "@opentelemetry/sdk-trace-base", "ai"] }, "sha512-e4IjyPmrjo6n98XBMwHBTB4uEgSBU9I3DrNV7lPZd/Vat0IdY3SU0rXNho8ULXEAmC5pRRpWrnQ3cHwZuotr2g=="],
+
+    "@assistant-ui/react/assistant-cloud": ["assistant-cloud@0.3.5", "", { "dependencies": { "assistant-stream": "^0.3.66" }, "peerDependencies": { "@opentelemetry/api": "^1.9.0", "@opentelemetry/exporter-trace-otlp-http": ">=0.200.0", "@opentelemetry/sdk-trace-base": "^2.1.0", "ai": "^6.0.0 || ^7.0.0" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/exporter-trace-otlp-http", "@opentelemetry/sdk-trace-base", "ai"] }, "sha512-e4IjyPmrjo6n98XBMwHBTB4uEgSBU9I3DrNV7lPZd/Vat0IdY3SU0rXNho8ULXEAmC5pRRpWrnQ3cHwZuotr2g=="],
 
     "@assistant-ui/react-ag-ui/fast-json-patch": ["fast-json-patch@3.2.0", "", {}, "sha512-JQ78E0/weVAUtOee0I+slR2iSdCVy6X88YHHYe5iBQB/QBD61mjYa9DZ0JZexBPoBrf0saegEDmvb26me4FksQ=="],
 
