@@ -192,7 +192,8 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
       AuiConfig({
         tools: Tools({
           mcpApp: McpAppRenderer({
-            hostContext: { theme },
+            maxHeight: 1600,
+            hostContext: { theme, containerDimensions: { maxHeight: 1600 } },
             host: McpAppsRemoteHost({
               url: ENDPOINT,
               headers: (): Record<string, string> =>

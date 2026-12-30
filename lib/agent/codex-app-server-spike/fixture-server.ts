@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 
 export const FIXTURE_URI = "ui://fixture/counter.html";
 const MIME = "text/html;profile=mcp-app";
-const HTML = `<!doctype html><html><body><p id="out">waiting</p><button id="inc">increment</button><button id="secret">secret</button><script>
+const HTML = `<!doctype html><html><body><p id="out">waiting</p><button id="inc">increment</button><button id="secret">secret</button><button id="resize">resize</button><script>
 let n=0,id=0;const p=new Map();
 const send=(m)=>parent.postMessage({jsonrpc:"2.0",...m},"*");
 const call=(method,params)=>new Promise((r)=>{const i=++id;p.set(i,r);send({id:i,method,params});});
@@ -12,6 +12,8 @@ addEventListener("message",(e)=>{const m=e.data;if(!m||typeof m!=="object")retur
  if(m.method==="ui/notifications/tool-result"){document.getElementById("out").textContent="result:"+JSON.stringify(m.params.structuredContent);}});
 document.getElementById("inc").onclick=async()=>{const r=await call("tools/call",{name:"increment",arguments:{by:1}});document.getElementById("out").textContent="inc:"+JSON.stringify(r.result?.structuredContent??r.error);};
 document.getElementById("secret").onclick=async()=>{const r=await call("tools/call",{name:"secret_model_only",arguments:{}});document.getElementById("out").textContent="secret:"+(r.error?"denied":"allowed");};
+let resizeIndex=0;
+document.getElementById("resize").onclick=()=>send({method:"ui/notifications/size-changed",params:{height:[1100,2000,240][resizeIndex++%3]}});
 call("ui/initialize",{protocolVersion:"0.1",appInfo:{name:"fixture",version:"1"},appCapabilities:{}}).then(()=>send({method:"ui/notifications/initialized"}));
 </script></body></html>`;
 
