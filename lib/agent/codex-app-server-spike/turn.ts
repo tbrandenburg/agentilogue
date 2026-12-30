@@ -51,7 +51,8 @@ export const Elicitation = z.object({
 });
 
 export const DISCONNECTED = "app-server/disconnected";
-export const TURN_TIMEOUT_MS = 90_000;
+// The whole turn includes model generation and approvals, not just tool execution.
+export const TURN_TIMEOUT_MS = 300_000;
 export const MAX_APPROVAL_ARGUMENT_BYTES = 4096;
 export const MAX_EARLY_NOTIFICATIONS = 64;
 /** Retained per turn: items and bytes (same byte limit as a gateway response). Overflow ends the turn as unknown. */
