@@ -261,6 +261,15 @@ describe("native Codex App Server MCP Apps gateway", { skip: !hasCodex }, () => 
     );
   });
 
+  it("never turns a fixture session into a real-turn session", { timeout: 60_000 }, async () => {
+    const { token } = await gateway.start(O, "fixture", "show_counter");
+    assert.throws(() => gateway.continueTurn(token, O, "hi", 1), denied(409));
+    assert.throws(() => gateway.continueTurn(token, O, "hi", 0), denied(409));
+    const poll = gateway.poll(token, O);
+    assert.deepEqual([poll.seq, poll.canContinue], [0, false]);
+    await gateway.end(token, O);
+  });
+
   it("caps concurrent sessions", { timeout: 60_000 }, async () => {
     const capped = createMcpAppsGateway(rpc, "/tmp/opencode");
     for (let i = 0; i < MAX_SESSIONS; i += 1) await capped.start(O, "fixture", "show_counter");

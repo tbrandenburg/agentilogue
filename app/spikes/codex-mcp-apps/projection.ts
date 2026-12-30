@@ -1,17 +1,23 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import type { Approval } from "@/lib/agent/codex-app-server-spike/approvals";
 import type { Poll } from "@/lib/agent/codex-app-server-spike/gateway";
-import type { Part } from "@/lib/agent/codex-app-server-spike/turn";
+import type { Item, TurnOutcome } from "@/lib/agent/codex-app-server-spike/turn";
 
 type Content = Exclude<ThreadMessageLike["content"], string>[number];
 
-export type View = {
+export type TurnView = {
+  /** Server-owned turn sequence; 0 is the fixture session. */
+  seq: number;
   prompt?: string | undefined;
-  /** Fixture mode returns the finished part directly instead of through a turn. */
-  part?: Part | undefined;
-  poll?: Poll | undefined;
-  /** Every approval ever polled, in arrival order, so a resolved one stays visible as a receipt. */
+  /** Frozen with `outcome` when the turn settles, so widget identity never changes afterwards. */
+  items: readonly Item[];
+  outcome?: TurnOutcome | undefined;
+  /** Approvals first seen while this turn was current, in arrival order, so a resolved one stays visible. */
   seen: readonly Approval[];
+};
+export type View = {
+  turns: readonly TurnView[];
+  poll?: Poll | undefined;
   /** Local user decisions by approval id; a vanished approval without one timed out or was cancelled. */
   answers: ReadonlyMap<string, boolean>;
   error?: string | undefined;
@@ -43,81 +49,139 @@ const approvalPart = (approval: Approval, view: View): Content => {
   };
 };
 
-const outcomePart = (view: View): Content[] => {
-  const turn = view.poll?.turn;
-  if (turn?.status !== "done" || turn.part) return [];
+const outcomePart = (turn: TurnView): Content[] => {
   const outcome = turn.outcome;
-  if (!outcome.toolStatus)
+  if (!outcome || turn.items.some((item) => item.type === "app")) return [];
+  if (outcome.toolStatus)
     return [
       {
-        type: "text",
-        text: `Codex turn ${outcome.turnStatus}: no MCP App was shown.`,
+        type: "tool-call",
+        toolCallId: `outcome-${turn.seq}`,
+        toolName: "MCP tool",
+        args: {},
+        result: outcome.toolError ?? `tool ${outcome.toolStatus}`,
+        isError: true,
       },
     ];
-  return [
-    {
-      type: "tool-call",
-      toolCallId: "outcome",
-      toolName: "MCP tool",
-      args: {},
-      result: outcome.toolError ?? `tool ${outcome.toolStatus}`,
-      isError: true,
-    },
-  ];
+  return turn.items.length > 0
+    ? []
+    : [
+        {
+          type: "text",
+          text: `Codex turn ${outcome.turnStatus}: no MCP App was shown.`,
+        },
+      ];
 };
 
-const appPart = (part: Part): Content => ({
-  type: "tool-call",
-  toolCallId: part.toolCallId,
-  toolName: part.toolName,
-  args: {},
-  result: part.output,
-  mcp: { app: { resourceUri: part.resourceUri, serverId: part.serverId } },
+const itemPart = (item: Item): Content =>
+  item.type === "text"
+    ? { type: "text", text: item.text }
+    : {
+        type: "tool-call",
+        toolCallId: item.part.toolCallId,
+        toolName: item.part.toolName,
+        args: {},
+        result: item.part.output,
+        mcp: {
+          app: {
+            resourceUri: item.part.resourceUri,
+            serverId: item.part.serverId,
+          },
+        },
+      };
+
+const settledTurn = (turn: TurnView | undefined) => turn?.outcome !== undefined || turn?.seq === 0;
+
+// A deterministic rejection (nothing started) removes the optimistic turn so the composer is usable again.
+export const rollbackTurn = (view: View, seq: number): View => ({
+  ...view,
+  turns: view.turns.filter((turn) => turn.seq !== seq || turn.prompt === undefined),
 });
 
-// A pending approval must mark the message requires-action, or the Thread keeps its tool group collapsed.
-const status = (view: View): NonNullable<ThreadMessageLike["status"]> =>
-  (view.poll?.approvals.length ?? 0) > 0
-    ? { type: "requires-action", reason: "tool-calls" }
-    : isRunning(view)
-      ? { type: "running" }
-      : { type: "complete", reason: "stop" };
+export const isRunning = (view: View): boolean => {
+  const last = view.turns.at(-1);
+  return last?.prompt !== undefined && !settledTurn(last) && !view.error;
+};
 
-// Each poll is freshly parsed JSON. The app part is adopted once and then kept by reference: the MCP App
+// The next prompt is allowed only after the server reports a trustworthy terminal state for exactly the
+// turn this view has settled; an error, expiry or unknown outcome never re-enables the composer.
+export const canSendNext = (view: View): boolean => {
+  const last = view.turns.at(-1);
+  if (view.error) return false;
+  if (!last) return true;
+  return (
+    last.seq > 0 &&
+    last.outcome !== undefined &&
+    view.poll?.canContinue === true &&
+    view.poll.seq === last.seq
+  );
+};
+
+// Each poll is freshly parsed JSON. A turn is settled once and then kept by reference: the MCP App
 // bridge re-sends the tool result to the iframe whenever the result's identity changes, which would
-// overwrite the app's own state on every poll.
-export const applyPoll = (prev: View, poll: Poll): View => ({
-  ...prev,
-  poll,
-  part: prev.part ?? (poll.turn?.status === "done" ? poll.turn.part : undefined),
-  seen: [...prev.seen, ...poll.approvals.filter((a) => !prev.seen.some((s) => s.id === a.id))],
-});
+// overwrite the app's own state on every poll. Polls older than the current turn are ignored.
+export const applyPoll = (prev: View, poll: Poll): View => {
+  const last = prev.turns.at(-1);
+  if (last && poll.seq < last.seq) return prev;
+  const known = new Set(prev.turns.flatMap((turn) => turn.seen.map((a) => a.id)));
+  const fresh = poll.approvals.filter((a) => !known.has(a.id));
+  const turns: TurnView[] =
+    last && last.seq === poll.seq
+      ? [...prev.turns]
+      : [...prev.turns, { seq: poll.seq, items: [], seen: [] }];
+  const current = turns.at(-1);
+  if (!current) return prev;
+  const done =
+    poll.turn?.status === "done" && current.outcome === undefined ? poll.turn : undefined;
+  turns[turns.length - 1] = {
+    ...current,
+    seen: [...current.seen, ...fresh],
+    ...(done ? { items: done.items, outcome: done.outcome } : {}),
+  };
+  return { ...prev, poll, turns };
+};
 
-// Model-initiated approvals come before the app they gate; app-initiated ones come after it.
-export const project = (view: View): ThreadMessageLike[] => {
-  const part = view.part;
-  const before = view.seen.filter((item) => item.kind === "elicitation");
-  const after = view.seen.filter((item) => item.kind !== "elicitation");
+const turnMessages = (turn: TurnView, view: View, isLast: boolean): ThreadMessageLike[] => {
+  const before = turn.seen.filter((item) => item.kind === "elicitation");
+  const after = turn.seen.filter((item) => item.kind !== "elicitation");
   const content: Content[] = [
     ...before.map((item) => approvalPart(item, view)),
-    ...(part ? [appPart(part)] : outcomePart(view)),
+    ...turn.items.map(itemPart),
+    ...outcomePart(turn),
     ...after.map((item) => approvalPart(item, view)),
-    ...(view.error ? [{ type: "text" as const, text: view.error }] : []),
+    ...(isLast && view.error ? [{ type: "text" as const, text: view.error }] : []),
   ];
+  const requiresAction = turn.seen.some((a) =>
+    view.poll?.approvals.some((open) => open.id === a.id),
+  );
+  const status: NonNullable<ThreadMessageLike["status"]> = requiresAction
+    ? { type: "requires-action", reason: "tool-calls" }
+    : isLast && isRunning(view)
+      ? { type: "running" }
+      : { type: "complete", reason: "stop" };
   return [
-    ...(view.prompt ? [{ id: "user", role: "user" as const, content: view.prompt }] : []),
+    ...(turn.prompt
+      ? [
+          {
+            id: `user-${turn.seq}`,
+            role: "user" as const,
+            content: turn.prompt,
+          },
+        ]
+      : []),
     ...(content.length > 0
       ? [
           {
-            id: "assistant",
+            id: `assistant-${turn.seq}`,
             role: "assistant" as const,
             content,
-            status: status(view),
+            status,
           },
         ]
       : []),
   ];
 };
 
-export const isRunning = (view: View): boolean =>
-  view.prompt !== undefined && view.poll?.turn?.status !== "done" && !view.error;
+// Model-initiated approvals come before the app they gate; app-initiated ones come after it.
+export const project = (view: View): ThreadMessageLike[] =>
+  view.turns.flatMap((turn, index) => turnMessages(turn, view, index === view.turns.length - 1));

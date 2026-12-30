@@ -20,8 +20,18 @@ const McpToolCallItem = z.object({
     .nullish(),
   error: z.object({ message: z.string() }).nullish(),
 });
-const ItemNote = z.object({ item: z.object({ type: z.string() }).loose() });
-const TurnCompleted = z.object({ turn: z.object({ status: z.string() }) });
+const AgentMessageItem = z.object({
+  type: z.literal("agentMessage"),
+  id: z.string(),
+  text: z.string(),
+});
+const ItemNote = z.object({
+  turnId: z.string(),
+  item: z.object({ type: z.string() }).loose(),
+});
+const TurnCompleted = z.object({
+  turn: z.object({ id: z.string(), status: z.string() }),
+});
 export const Elicitation = z.object({
   threadId: z.string(),
   serverName: z.string(),
@@ -30,6 +40,7 @@ export const Elicitation = z.object({
     .loose()
     .nullish(),
   message: z.string().optional(),
+  turnId: z.string().nullish(),
   _meta: z
     .object({
       codex_approval_kind: z.string().optional(),
@@ -42,6 +53,9 @@ export const Elicitation = z.object({
 export const DISCONNECTED = "app-server/disconnected";
 export const TURN_TIMEOUT_MS = 90_000;
 export const MAX_APPROVAL_ARGUMENT_BYTES = 4096;
+export const MAX_EARLY_NOTIFICATIONS = 64;
+/** Only a native terminal status (or a rejected start) proves nothing more will run on the thread. */
+export const SAFE_TURN_STATUSES = ["completed", "failed", "interrupted"];
 
 export type TurnOutcome = {
   /** Codex turn status, or "disconnected" / "timed-out" when no turn/completed arrived. */
@@ -65,12 +79,16 @@ export type Part = {
   text: string;
   output: unknown;
 };
+/** Completed items of a turn in native order. */
+export type Item = { type: "text"; id: string; text: string } | { type: "app"; part: Part };
 export type TurnState =
   | { status: "running" }
-  | { status: "done"; outcome: TurnOutcome; part?: Part };
+  | { status: "done"; outcome: TurnOutcome; items: Item[] };
 
 // One model turn on a thread owned by a session. Elicitations (Codex's model-initiated approvals) are
 // surfaced through the session's pending-approval store; the turn never answers them itself.
+// Only notifications carrying this turn's native id are processed; those arriving before turn/start
+// has answered are buffered (bounded) and replayed once the id is known.
 export const createTurn = (
   rpc: RpcClient,
   threadId: string,
@@ -80,10 +98,16 @@ export const createTurn = (
   timeoutMs = TURN_TIMEOUT_MS,
 ) => {
   const decided: TurnOutcome["approvals"] = [];
-  let item: z.infer<typeof McpToolCallItem> | undefined;
+  const items = new Map<
+    string,
+    z.infer<typeof McpToolCallItem> | z.infer<typeof AgentMessageItem>
+  >();
+  const early: [string, unknown][] = [];
   let turnId: string | undefined;
   let state: TurnState = { status: "running" };
   let stopRequested = false;
+  let idKnown = () => {};
+  const ready = new Promise<void>((resolve) => (idKnown = resolve));
   // Before turn/start has answered there is nothing to interrupt yet: remember it and do it on arrival.
   const interrupt = async () => {
     if (state.status === "done") return;
@@ -96,56 +120,81 @@ export const createTurn = (
   const finish = (turnStatus: string) => {
     if (state.status === "done") return;
     clearTimeout(timer);
+    idKnown();
     // only Codex's own requests belong to the turn; app-initiated approvals outlive it
     approvals.denyAll("turn-ended", "elicitation");
-    const uri = item?.mcpAppUi?.resourceUri ?? item?.mcpAppResourceUri ?? undefined;
-    const toolStatus =
-      item?.status === "completed" || item?.status === "failed"
-        ? item.status
-        : item
-          ? "unknown"
-          : undefined;
+    const calls = [...items.values()].flatMap((entry) =>
+      entry.type === "mcpToolCall" ? [entry] : [],
+    );
+    const uriOf = (call: (typeof calls)[number]) =>
+      call.mcpAppUi?.resourceUri ?? call.mcpAppResourceUri;
+    const bad = calls.find((call) => call.status !== "completed");
+    const toolStatus: TurnOutcome["toolStatus"] =
+      calls.length === 0
+        ? undefined
+        : bad
+          ? bad.status === "failed"
+            ? "failed"
+            : "unknown"
+          : "completed";
+    const shown = calls.find(uriOf);
     const outcome: TurnOutcome = {
       turnStatus,
       toolStatus,
       toolError:
         toolStatus === "unknown"
           ? `${turnStatus === "completed" ? "no completion event" : turnStatus} - outcome unknown`
-          : item?.error?.message,
+          : bad?.error?.message,
       approvals: decided,
-      uriSource: item?.mcpAppUi
-        ? "mcpAppUi"
-        : item?.mcpAppResourceUri
-          ? "mcpAppResourceUri"
-          : undefined,
+      uriSource: shown?.mcpAppUi ? "mcpAppUi" : shown ? "mcpAppResourceUri" : undefined,
     };
-    const ok = turnStatus === "completed" && item?.status === "completed" && item.result && uri;
-    state = {
-      status: "done",
-      outcome,
-      ...(ok && item?.result
-        ? {
-            part: {
-              toolCallId: item.id,
-              toolName: item.tool,
-              serverId: item.server,
-              resourceUri: uri,
-              text: JSON.stringify(item.result.content),
-              // Codex serializes absent metadata as null; MCP notifications require it omitted.
-              output: {
-                content: item.result.content,
-                structuredContent: item.result.structuredContent,
-                ...(item.result._meta == null ? {} : { _meta: item.result._meta }),
+    const shownItems: Item[] =
+      turnStatus !== "completed"
+        ? []
+        : [...items.values()].flatMap((entry): Item[] => {
+            if (entry.type === "agentMessage")
+              return entry.text ? [{ type: "text", id: entry.id, text: entry.text }] : [];
+            const resourceUri = uriOf(entry);
+            if (entry.status !== "completed" || !entry.result || !resourceUri) return [];
+            return [
+              {
+                type: "app",
+                part: {
+                  toolCallId: entry.id,
+                  toolName: entry.tool,
+                  serverId: entry.server,
+                  resourceUri,
+                  text: JSON.stringify(entry.result.content),
+                  // Codex serializes absent metadata as null; MCP notifications require it omitted.
+                  output: {
+                    content: entry.result.content,
+                    structuredContent: entry.result.structuredContent,
+                    ...(entry.result._meta == null ? {} : { _meta: entry.result._meta }),
+                  },
+                },
               },
-            },
-          }
-        : {}),
-    };
+            ];
+          });
+    state = { status: "done", outcome, items: shownItems };
     // timeout before the id is known: interrupt on arrival, as for an explicit stop
     if (turnStatus === "timed-out") {
       stopRequested = true;
       if (turnId) void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
     }
+  };
+  const handle = (method: string, params: unknown) => {
+    if (method === "item/started" || method === "item/completed") {
+      const note = ItemNote.safeParse(params);
+      if (!note.success || note.data.turnId !== turnId) return;
+      const call = McpToolCallItem.safeParse(note.data.item);
+      if (call.success) return void items.set(call.data.id, call.data);
+      const text =
+        method === "item/completed" ? AgentMessageItem.safeParse(note.data.item) : undefined;
+      if (text?.success) items.set(text.data.id, text.data);
+      return;
+    }
+    const done = method === "turn/completed" ? TurnCompleted.safeParse(params) : undefined;
+    if (done?.success && done.data.turn.id === turnId) finish(done.data.turn.status);
   };
   const timer = setTimeout(() => finish("timed-out"), timeoutMs);
   void rpc
@@ -154,16 +203,22 @@ export const createTurn = (
       ...(model ? { model } : {}),
       input: [{ type: "text", text: prompt, text_elements: [] }],
     })
-    .then((started) => {
-      turnId = TurnStarted.parse(started).turn.id;
-      if (stopRequested)
-        void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
-    })
-    .catch((error: unknown) =>
-      // a transport timeout/disconnect cannot say whether Codex began the run; only an RPC error is a real failure
-      finish(
-        error instanceof Error && /outcome unknown/.test(error.message) ? "unknown" : "failed",
-      ),
+    .then(
+      (started) => {
+        // a response we cannot read says nothing about whether the turn runs: fail closed
+        const parsed = TurnStarted.safeParse(started);
+        if (!parsed.success) return finish("unknown");
+        turnId = parsed.data.turn.id;
+        idKnown();
+        early.splice(0).forEach(([method, params]) => handle(method, params));
+        if (stopRequested)
+          void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+      },
+      (error: unknown) =>
+        // a transport timeout/disconnect cannot say whether Codex began the run; only an RPC error is a real failure
+        finish(
+          error instanceof Error && /outcome unknown/.test(error.message) ? "unknown" : "failed",
+        ),
     );
 
   return {
@@ -177,18 +232,21 @@ export const createTurn = (
     },
     notify: (method: string, params: unknown) => {
       if (method === DISCONNECTED) return finish("disconnected");
-      if (method === "item/started" || method === "item/completed") {
-        const note = ItemNote.safeParse(params);
-        const call = note.success ? McpToolCallItem.safeParse(note.data.item) : undefined;
-        if (call?.success) item = call.data;
-      }
-      const done = method === "turn/completed" ? TurnCompleted.safeParse(params) : undefined;
-      if (done?.success) finish(done.data.turn.status);
+      if (state.status === "done") return;
+      if (turnId) return handle(method, params);
+      // only item start/completion and turn/completed matter on replay; deltas and usage must not fill the buffer
+      if (method !== "item/started" && method !== "item/completed" && method !== "turn/completed")
+        return;
+      early.push([method, params]);
+      // fail closed rather than silently evict: an id that never arrives leaves the outcome unknown
+      if (early.length > MAX_EARLY_NOTIFICATIONS) finish("unknown");
     },
     elicit: async (params: unknown) => {
       const ask = Elicitation.parse(params);
-      // late or over-limit requests are declined, never queued on a finished turn
-      if (state.status === "done") return { action: "decline", content: null, _meta: null };
+      if (ask.turnId) await ready;
+      // late, foreign-turn or over-limit requests are declined, never queued on a finished turn
+      if (state.status === "done" || (ask.turnId && ask.turnId !== turnId))
+        return { action: "decline", content: null, _meta: null };
       const tool = ask._meta?.tool_name;
       // this host cannot render a form: decline honestly instead of accepting with empty content
       if (ask.requestedSchema?.required?.length) {

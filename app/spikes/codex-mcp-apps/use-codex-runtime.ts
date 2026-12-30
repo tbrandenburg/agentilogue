@@ -13,7 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Poll } from "@/lib/agent/codex-app-server-spike/gateway";
 import type { Part } from "@/lib/agent/codex-app-server-spike/turn";
-import { applyPoll, isRunning, project, type View } from "./projection";
+import { applyPoll, canSendNext, isRunning, project, rollbackTurn, type View } from "./projection";
 
 const ENDPOINT = "/api/spikes/codex-mcp-apps";
 const POLL_MS = 500;
@@ -29,8 +29,14 @@ const call = (token: string | undefined, body: unknown, keepalive = false) =>
     body: JSON.stringify(body),
   });
 
+class GatewayError extends Error {
+  constructor(readonly status: number) {
+    super(`gateway ${status}`);
+  }
+}
+
 const json = async <T>(res: Response): Promise<T> => {
-  if (!res.ok) throw new Error(`gateway ${res.status}`);
+  if (!res.ok) throw new GatewayError(res.status);
   return (await res.json()) as T;
 };
 
@@ -47,7 +53,7 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
     return () => observer.disconnect();
   }, []);
   const [token, setToken] = useState<string>();
-  const [view, setView] = useState<View>({ seen: [], answers: new Map() });
+  const [view, setView] = useState<View>({ turns: [], answers: new Map() });
   const tokenRef = useRef<string | undefined>(undefined);
   tokenRef.current = token;
   const starting = useRef(false);
@@ -62,7 +68,7 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
 
   const begin = useCallback(
     async (prompt: string | undefined, superseded?: () => boolean) => {
-      const body = await json<{ token: string; part?: Part }>(
+      const body = await json<{ token: string; seq?: number; part?: Part }>(
         await call(
           undefined,
           fixture ? { method: "spike/start" } : { method: "spike/turn", prompt },
@@ -70,7 +76,12 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
       );
       if (superseded?.() || unmounted.current)
         return void call(body.token, { method: "spike/end" }).catch(() => undefined);
-      setView((prev) => ({ ...prev, prompt, part: body.part }));
+      setView((prev) => ({
+        ...prev,
+        turns: body.part
+          ? [{ seq: 0, items: [{ type: "app", part: body.part }], seen: [] }]
+          : [{ seq: body.seq ?? 1, prompt, items: [], seen: [] }],
+      }));
       setToken(body.token);
       if (interruptPending.current) await call(body.token, { method: "session/interrupt" });
     },
@@ -126,12 +137,33 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
   const onNew = useCallback(
     async (message: AppendMessage) => {
       const prompt = message.content.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
-      if (!canSend || starting.current || view.prompt !== undefined || tokenRef.current) return;
+      const last = view.turns.at(-1);
+      if (!canSend || starting.current || !canSendNext(view)) return;
       starting.current = true;
-      setView((prev) => ({ ...prev, prompt }));
       try {
-        await begin(prompt);
+        const seq = (last?.seq ?? 0) + 1;
+        const next = { seq, prompt, items: [], seen: [] };
+        // optimistic: a poll that sees the new sequence before the response must not add a second turn
+        setView((prev) => ({
+          ...prev,
+          turns: tokenRef.current ? [...prev.turns, next] : [next],
+        }));
+        if (!tokenRef.current) await begin(prompt);
+        else {
+          const accepted = await json<{ seq: number }>(
+            await call(tokenRef.current, {
+              method: "spike/continue",
+              prompt,
+              expectedSeq: seq - 1,
+            }),
+          );
+          if (accepted.seq !== seq) throw new Error("unexpected turn sequence");
+        }
       } catch (e) {
+        // 4xx on /continue means nothing started: undo the optimistic turn; network/5xx stays locked
+        const rejected =
+          tokenRef.current && e instanceof GatewayError && e.status >= 400 && e.status < 500;
+        if (rejected) return void setView((prev) => rollbackTurn(prev, (last?.seq ?? 0) + 1));
         setView((prev) => ({
           ...prev,
           error: `Could not start Codex turn: ${(e as Error).message}`,
@@ -140,7 +172,7 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
         starting.current = false;
       }
     },
-    [begin, canSend, view.prompt],
+    [begin, canSend, view],
   );
   const onCancel = useCallback(async () => {
     if (!tokenRef.current) {
@@ -181,7 +213,7 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
     messages: useMemo(() => project(view), [view]),
     convertMessage: (message) => message,
     isRunning: isRunning(view),
-    isSendDisabled: fixture || !canSend || view.prompt !== undefined || token !== undefined,
+    isSendDisabled: fixture || !canSend || !canSendNext(view),
     unstable_enableToolInvocations: false,
     onNew,
     onCancel,

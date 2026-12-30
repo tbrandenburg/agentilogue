@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// Deterministic stand-in for `codex app-server` (text-only, no model): the real gateway, HTTP route,
+// runtime and Thread run against it. Every RPC is appended to $CODEX_HOME/calls.log for the test.
+import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+const log = (line) => appendFileSync(`${process.env.CODEX_HOME}/calls.log`, `${line}\n`);
+const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const history = [];
+const completed = (n, text) => [
+  {
+    method: "item/completed",
+    params: { threadId: "th-fake", turnId: `turn-${n}`, item: { type: "agentMessage", id: `m${n}`, text } },
+  },
+  { method: "turn/completed", params: { threadId: "th-fake", turn: { id: `turn-${n}`, status: "completed" } } },
+];
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.id === undefined) return;
+  log(message.method);
+  if (message.method === "thread/start") return send({ id: message.id, result: { thread: { id: "th-fake" } } });
+  if (message.method !== "turn/start") return send({ id: message.id, result: {} });
+  const n = history.length + 1;
+  history.push(message.params.input[0].text);
+  const notes = completed(n, `reply ${n} remembers: ${history.join(" | ")}`);
+  const answer = () => send({ id: message.id, result: { turn: { id: `turn-${n}` } } });
+  if (n === 2) {
+    // notifications may overtake the response
+    notes.forEach(send);
+    return answer();
+  }
+  if (n === 3) {
+    // a late completion of the previous turn must not end this one
+    send({ method: "turn/completed", params: { threadId: "th-fake", turn: { id: "turn-2", status: "completed" } } });
+  }
+  answer();
+  setTimeout(() => notes.forEach(send), n === 3 ? 1500 : 200);
+});

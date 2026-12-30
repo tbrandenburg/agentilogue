@@ -19,10 +19,17 @@ const seen: unknown[][] = [];
 const gateway: McpAppsGateway = {
   start: unreachable,
   beginTurn: unreachable,
+  continueTurn: (token, owner, prompt, expectedSeq) => {
+    seen.push([token, owner, prompt, expectedSeq]);
+    if (token !== "good" || owner !== "http://127.0.0.1:8143")
+      throw new Denied("unknown session", 403);
+    if (expectedSeq !== 1) throw new Denied("stale turn sequence", 409);
+    return { seq: 2 };
+  },
   poll: (token, owner) => {
     if (token !== "good" || owner !== "http://127.0.0.1:8143")
       throw new Denied("unknown session", 403);
-    return { approvals: [], turn: undefined };
+    return { approvals: [], turn: undefined, seq: 0, canContinue: false };
   },
   resolve: (...args) => {
     seen.push(args);
@@ -171,6 +178,40 @@ it("given REAL_TURN unset, empty, 0 or other than 1, then spike/turn is 404 with
   assert.equal(built, 0);
 });
 
+it("given spike/continue, then it needs REAL_TURN, a strict body, and forwards only token, origin, prompt and sequence", async () => {
+  const key = "AGENTILOGUE_SPIKE_CODEX_REAL_TURN";
+  const handler = on();
+  const headers = { ...local, "x-spike-session": "good" };
+  const next = { method: "spike/continue", prompt: "more", expectedSeq: 1 };
+  assert.equal((await handler(post(headers, next))).status, 404);
+  process.env[key] = "1";
+  try {
+    seen.length = 0;
+    const ok = await handler(post(headers, next));
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { seq: 2 });
+    assert.deepEqual(seen, [["good", "http://127.0.0.1:8143", "more", 1]]);
+    for (const bad of [
+      { ...next, threadId: "th-other" },
+      { ...next, model: "x" },
+      { ...next, cwd: "/" },
+      { ...next, expectedSeq: 0 },
+      { ...next, expectedSeq: 1.5 },
+      { ...next, prompt: "" },
+      { method: "spike/continue", prompt: "more" },
+    ])
+      assert.equal((await handler(post(headers, bad))).status, 400);
+    assert.equal((await handler(post(headers, { ...next, expectedSeq: 9 }))).status, 409);
+    assert.equal((await handler(post(local, next))).status, 403);
+    assert.equal(
+      (await handler(post({ ...headers, origin: "http://evil.example" }, next))).status,
+      403,
+    );
+  } finally {
+    delete process.env[key];
+  }
+});
+
 it("answers a null or malformed origin/referer with 403, never a 500", async () => {
   const handler = on();
   for (const headers of [{ origin: "null" }, { referer: "not a url" }] as Record<string, string>[])
@@ -269,7 +310,10 @@ it("offers the preview locally and accepts remote origins only with explicit pro
     let built = 0;
     const handler = createSpikeHandler(async () => {
       built++;
-      return { ...gateway, poll: () => ({ approvals: [], turn: undefined }) };
+      return {
+        ...gateway,
+        poll: () => ({ approvals: [], turn: undefined, seq: 0, canContinue: false }),
+      };
     });
     const proxy = {
       host: "chat.example.org",
