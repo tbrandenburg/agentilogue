@@ -219,6 +219,15 @@ const positiveLeg = async () => {
     const out = page.frameLocator("iframe").first().locator("#out");
     const frame = page.frameLocator("iframe").first();
     await out.getByText('result:{"count":0,"tool":"show_counter"}').waitFor({ timeout: 90_000 });
+    // Generic host sizing: honor tall standard notifications, clamp, then shrink.
+    for (const height of [1100, 1600, 240]) {
+      await frame.locator("#resize").click();
+      await page.waitForFunction(
+        (height) =>
+          document.querySelector("[data-mcp-app-resource]")?.clientHeight === height,
+        height,
+      );
+    }
     // app-initiated call: nothing runs until the user answers; Deny is an explicit denial
     const allow = page.getByRole("button", { name: "Allow", exact: true });
     const deny = page.getByRole("button", { name: "Deny", exact: true });
