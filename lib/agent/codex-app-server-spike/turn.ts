@@ -120,6 +120,13 @@ export const createTurn = (
     }
     await rpc.request("turn/interrupt", { threadId, turnId });
   };
+  // The single best-effort native interrupt for a stopped turn; a no-op until the turn id is known.
+  let interrupted = false;
+  const stopNative = () => {
+    if (interrupted || !turnId) return;
+    interrupted = true;
+    void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+  };
   const finish = (turnStatus: string) => {
     if (state.status === "done") return;
     clearTimeout(timer);
@@ -131,15 +138,13 @@ export const createTurn = (
     );
     const uriOf = (call: (typeof calls)[number]) =>
       call.mcpAppUi?.resourceUri ?? call.mcpAppResourceUri;
-    const bad = calls.find((call) => call.status !== "completed");
+    // every call counts: one unresolved call leaves the aggregate unknown even if another one failed
+    const unresolved = calls.some(
+      (call) => call.status !== "completed" && call.status !== "failed",
+    );
+    const bad = calls.find((call) => call.status === "failed");
     const toolStatus: TurnOutcome["toolStatus"] =
-      calls.length === 0
-        ? undefined
-        : bad
-          ? bad.status === "failed"
-            ? "failed"
-            : "unknown"
-          : "completed";
+      calls.length === 0 ? undefined : unresolved ? "unknown" : bad ? "failed" : "completed";
     const shown = calls.find(uriOf);
     const outcome: TurnOutcome = {
       turnStatus,
@@ -182,7 +187,7 @@ export const createTurn = (
     // timeout before the id is known: interrupt on arrival, as for an explicit stop
     if (turnStatus === "timed-out") {
       stopRequested = true;
-      if (turnId) void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+      stopNative();
     }
   };
   // Fail closed when retained data exceeds its bounds: the outcome is unknown, nothing buffered is ever
@@ -192,7 +197,7 @@ export const createTurn = (
     early.length = 0;
     stopRequested = true;
     finish("unknown");
-    if (turnId) void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+    stopNative();
   };
   const keep = (entry: z.infer<typeof McpToolCallItem> | z.infer<typeof AgentMessageItem>) => {
     if (
@@ -230,10 +235,11 @@ export const createTurn = (
         if (!parsed.success) return finish("unknown");
         turnId = parsed.data.turn.id;
         idKnown();
-        if (state.status === "running")
-          early.splice(0).forEach(([method, params]) => handle(method, params));
-        if (stopRequested)
-          void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+        for (const [method, params] of early.splice(0)) {
+          if (state.status !== "running") break;
+          handle(method, params);
+        }
+        if (stopRequested) stopNative();
       },
       (error: unknown) =>
         // a transport timeout/disconnect cannot say whether Codex began the run; only an RPC error is a real failure

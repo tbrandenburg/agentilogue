@@ -7,7 +7,6 @@ import {
   createMcpAppsGateway,
   type GatewayOptions,
 } from "./gateway";
-import { MAX_TURN_ITEMS } from "./turn";
 import { APP_MIME, MAX_ARGUMENT_BYTES, MAX_RESPONSE_BYTES } from "./policy";
 
 const O = "http://127.0.0.1:8143";
@@ -481,27 +480,50 @@ describe("gateway single registration scope and bounds (fake RPC)", () => {
     );
   });
 
-  it("given more delivered resources than the cap, then the overflow is a note, not a silent unrenderable widget", async () => {
+  it("given a different resource on the same server, then it is a note and its reads and the pair's calls stay scoped", async () => {
     const { rpc, emit } = fake();
     const gateway = createMcpAppsGateway(rpc, "/w");
     const { token } = await gateway.beginTurn(O, "one");
     await tick();
-    const kinds: string[][] = [];
-    for (const turn of [1, 2, 3]) {
-      if (turn > 1) gateway.continueTurn(token, O, "next", turn - 1);
-      await tick();
-      const count = turn < 3 ? MAX_TURN_ITEMS : 1;
-      const uris = Array.from({ length: count }, (_, i) => `ui://fixture/r${turn}-${i}`);
-      deliver(
-        emit,
-        `t${turn}`,
-        uris.map((uri, i) => appOf(`c${turn}-${i}`, "fixture", uri)),
+    deliver(emit, "t1", [appOf("c1", "fixture", URI)]);
+    assert.deepEqual(shown(gateway.poll(token, O)), ["app"]);
+    gateway.continueTurn(token, O, "two", 1);
+    await tick();
+    deliver(emit, "t2", [appOf("c2", "fixture", "ui://fixture/other")]);
+    assert.deepEqual(shown(gateway.poll(token, O)), ["text"]);
+    for (const method of ["resources/read", "mcp-apps/read-resource"])
+      await assert.rejects(
+        gateway.handle(token, O, {
+          method,
+          params: { uri: "ui://fixture/other", serverId: "fixture" },
+        }),
+        denied(403),
       );
-      kinds.push(shown(gateway.poll(token, O)));
-    }
-    assert.ok(kinds[0]?.every((kind) => kind === "app"));
-    assert.ok(kinds[1]?.every((kind) => kind === "app"));
-    assert.deepEqual(kinds[2], ["text"]);
+    const again = await gateway.handle(token, O, {
+      method: "resources/read",
+      params: { uri: URI, serverId: "fixture" },
+    });
+    assert.ok(again);
+  });
+
+  it("given a failed call and an unfinished call in one turn, then the outcome is unknown and no second turn starts", async () => {
+    const { rpc, calls, emit } = fake();
+    const gateway = createMcpAppsGateway(rpc, "/w");
+    const { token } = await gateway.beginTurn(O, "one");
+    await tick();
+    const failed = { ...appItem, id: "a", status: "failed", result: null, error: { message: "x" } };
+    emit("item/completed", { threadId: "th1", turnId: "t1", item: failed });
+    emit("item/started", {
+      threadId: "th1",
+      turnId: "t1",
+      item: { ...appItem, id: "b", status: "inProgress", result: null },
+    });
+    emit("turn/completed", { threadId: "th1", turn: { id: "t1", status: "completed" } });
+    const poll = gateway.poll(token, O);
+    assert.equal(poll.turn?.status === "done" && poll.turn.outcome.toolStatus, "unknown");
+    assert.equal(poll.canContinue, false);
+    assert.throws(() => gateway.continueTurn(token, O, "two", 1), denied(409));
+    assert.equal(count(calls, "turn/start"), 1);
   });
 
   it("given the conversation turn limit, then continuation stops and earlier results are kept", async () => {

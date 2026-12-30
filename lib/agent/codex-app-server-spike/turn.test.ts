@@ -484,6 +484,20 @@ describe("turn correlation and ordered items", () => {
     assert.equal(calls.filter((call) => call.method === "turn/interrupt").length, 1);
   });
 
+  it("given more small items than the item cap before turn/start answers, then one interrupt and nothing published", async () => {
+    const { rpc, calls } = fake(60);
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    for (let i = 0; i <= MAX_TURN_ITEMS; i++) turn.notify("item/completed", text(`m${i}`, "x"));
+    turn.notify("turn/completed", done("completed"));
+    await tick(150);
+    const state = turn.state();
+    assert.equal(state.status === "done" && state.outcome.turnStatus, "unknown");
+    assert.deepEqual(state.status === "done" && state.items, []);
+    assert.equal(calls.filter((call) => call.method === "turn/interrupt").length, 1);
+    await turn.release();
+    assert.equal(calls.filter((call) => call.method === "turn/interrupt").length, 1);
+  });
+
   it("given more items than the cap, or an oversized item, then the turn ends unknown and is interrupted once", async () => {
     for (const flood of ["count", "bytes"]) {
       const { rpc, calls } = fake();

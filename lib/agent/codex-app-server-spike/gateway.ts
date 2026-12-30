@@ -87,18 +87,14 @@ type Session = {
   approvals: Approvals;
   turn?: Turn;
   seq: number;
-  /** "server\0uri" pairs of app results actually served to this session's browser. */
-  delivered: Set<string>;
-  /** The single server whose apps this conversation may render and call; fixed by the first delivery. */
-  scope?: string;
+  /** The one (server, resource) registration this conversation may render; fixed by the first delivery. */
+  scope?: { server: string; uri: string };
   /** The Codex child disconnected: no further native dispatch, history stays as it was. */
   dead?: boolean;
   appCalls: number;
 };
-const MAX_DELIVERED = 32;
 export const MAX_CONVERSATION_TURNS = 8;
 const MAX_APP_CALLS = 32;
-const pair = (server: string, uri: string) => `${server}\0${uri}`;
 
 // App-owned authorization in front of the native operations. Codex App Server itself does not enforce
 // tool visibility, tool existence, resource allow-listing, thread ownership or app-call approval.
@@ -152,7 +148,6 @@ export const createMcpAppsGateway = (
       expires: Date.now() + ttl,
       approvals: createApprovals(options.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS),
       seq: 0,
-      delivered: new Set(),
       appCalls: 0,
     };
     sessions.set(token, session);
@@ -168,15 +163,11 @@ export const createMcpAppsGateway = (
       state.outcome.toolStatus !== "unknown"
     );
   };
-  // Single registration per conversation: the first delivered server owns it (sequential instances are
-  // fine); apps from any other server, or beyond the delivery cap, are never granted.
+  // Single registration per conversation: the first delivered (server, resource) pair owns it and
+  // repeated instances of that same pair are fine; anything else is never granted.
   const grant = (session: Session, server: string, uri: string) => {
-    if (session.scope !== undefined && session.scope !== server) return false;
-    if (session.delivered.has(pair(server, uri))) return true;
-    if (session.delivered.size >= MAX_DELIVERED) return false;
-    session.scope = server;
-    session.delivered.add(pair(server, uri));
-    return true;
+    session.scope ??= { server, uri };
+    return session.scope.server === server && session.scope.uri === uri;
   };
   const byThread = (threadId: unknown) =>
     [...sessions.values()].find((session) => session.threadId === threadId);
@@ -241,15 +232,15 @@ export const createMcpAppsGateway = (
     if (!parsed.success) throw new Denied("unsupported method", 400);
     const request = parsed.data;
     const server = request.params.serverId;
-    // The stock renderer sends only serverId (no per-widget origin): calls are bound to the conversation's
-    // single delivered server, reads to delivered resources; per-widget tool scoping is a GAP.
+    // The stock renderer sends only serverId (no widget origin): a call is bound to the server of the
+    // conversation's single registration, a read to that exact pair; exact per-widget authorization is a GAP.
     const allowed =
       request.method === "tools/call"
-        ? session.scope === server
-        : session.delivered.has(pair(server, request.params.uri));
+        ? session.scope?.server === server
+        : session.scope?.server === server && session.scope.uri === request.params.uri;
     if (!allowed)
       throw new Denied(
-        `app result not delivered in this session (one server per conversation, at most ${MAX_DELIVERED} resources)`,
+        "app result not delivered in this session (one registration per conversation)",
         403,
       );
     if (request.method === "tools/call") {
@@ -314,7 +305,7 @@ export const createMcpAppsGateway = (
         : {
             type: "text",
             id: item.part.toolCallId,
-            text: `MCP App from "${item.part.serverId}" not shown: one server per conversation, at most ${MAX_DELIVERED} resources.`,
+            text: `MCP App from "${item.part.serverId}" not shown: one registration (server and resource) per conversation.`,
           },
     ),
   });
