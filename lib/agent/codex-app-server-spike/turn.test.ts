@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { RpcClient } from "./client";
 import { createApprovals } from "./approvals";
-import { DISCONNECTED, createTurn } from "./turn";
+import { MAX_RESPONSE_BYTES } from "./policy";
+import { DISCONNECTED, MAX_TURN_ITEMS, createTurn } from "./turn";
 
 const tick = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
 // State machine only: notifications are fed by hand. The same paths run against the real
@@ -20,6 +21,7 @@ const fake = (startDelayMs = 0) => {
 };
 const started = {
   threadId: "th",
+  turnId: "t1",
   item: {
     type: "mcpToolCall",
     id: "i",
@@ -29,7 +31,10 @@ const started = {
     result: null,
   },
 };
-const done = (status: string) => ({ threadId: "th", turn: { status } });
+const done = (status: string) => ({
+  threadId: "th",
+  turn: { id: "t1", status },
+});
 
 describe("turn terminal outcomes", () => {
   it("interrupt without item/completed is 'interrupted - outcome unknown'", async () => {
@@ -48,7 +53,7 @@ describe("turn terminal outcomes", () => {
     if (state.status !== "done") return;
     assert.equal(state.outcome.toolStatus, "unknown");
     assert.equal(state.outcome.toolError, "interrupted - outcome unknown");
-    assert.equal(state.part, undefined);
+    assert.deepEqual(state.items, []);
   });
 
   it("disconnect and timeout end the turn with unknown outcomes and deny open approvals", async () => {
@@ -66,10 +71,12 @@ describe("turn terminal outcomes", () => {
         undefined,
         trigger === "timeout" ? 30 : 5000,
       );
+      await tick();
       turn.notify("item/started", started);
       const elicitation = turn.elicit({
         threadId: "th",
         serverName: "s",
+        turnId: "t1",
         message: "ok?",
       });
       if (trigger === "disconnect") turn.notify(DISCONNECTED, {});
@@ -98,6 +105,7 @@ describe("turn terminal outcomes", () => {
       .elicit({
         threadId: "th",
         serverName: "s",
+        turnId: "t1",
         message: "Allow?",
         _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "x" },
       })
@@ -119,8 +127,10 @@ describe("turn terminal outcomes", () => {
   it("completed item projects an app part", async () => {
     const { rpc } = fake();
     const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    await tick();
     turn.notify("item/completed", {
       threadId: "th",
+      turnId: "t1",
       item: {
         ...started.item,
         status: "completed",
@@ -130,18 +140,30 @@ describe("turn terminal outcomes", () => {
     });
     turn.notify("turn/completed", done("completed"));
     const state = turn.state();
-    assert.equal(state.status === "done" && state.part?.resourceUri, "ui://s/a.html");
-    assert.deepEqual(state.status === "done" && state.part?.output, {
-      content: [],
-      structuredContent: { n: 1 },
-    });
+    assert.equal(
+      state.status === "done" && state.items[0]?.type === "app" && state.items[0].part.resourceUri,
+      "ui://s/a.html",
+    );
+    assert.deepEqual(
+      state.status === "done" && state.items[0]?.type === "app" && state.items[0].part.output,
+      {
+        content: [],
+        structuredContent: { n: 1 },
+      },
+    );
   });
-  it("preserves present result metadata", () => {
+  it("preserves present result metadata", async () => {
     const { rpc } = fake();
     const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
-    const result = { content: [], structuredContent: { n: 1 }, _meta: { example: true } };
+    await tick();
+    const result = {
+      content: [],
+      structuredContent: { n: 1 },
+      _meta: { example: true },
+    };
     turn.notify("item/completed", {
       threadId: "th",
+      turnId: "t1",
       item: {
         ...started.item,
         status: "completed",
@@ -151,7 +173,10 @@ describe("turn terminal outcomes", () => {
     });
     turn.notify("turn/completed", done("completed"));
     const state = turn.state();
-    assert.deepEqual(state.status === "done" && state.part?.output, result);
+    assert.deepEqual(
+      state.status === "done" && state.items[0]?.type === "app" && state.items[0].part.output,
+      result,
+    );
   });
 });
 
@@ -211,6 +236,7 @@ describe("approvals across turn end", () => {
     const reply = turn.elicit({
       threadId: "th",
       serverName: "s",
+      turnId: "t1",
       message: "ok?",
     });
     await tick();
@@ -234,6 +260,7 @@ describe("elicitation bounds", () => {
       turn.elicit({
         threadId: "th",
         serverName: "s",
+        turnId: "t1",
         _meta: { tool_name: "x", tool_params: { blob: "a".repeat(5000) } },
       }),
       /too large/,
@@ -242,6 +269,7 @@ describe("elicitation bounds", () => {
     const small = turn.elicit({
       threadId: "th",
       serverName: "s",
+      turnId: "t1",
       _meta: { tool_name: "x", tool_params: { n: 1 } },
     });
     await tick();
@@ -257,6 +285,7 @@ describe("elicitation bounds", () => {
     const reply = await turn.elicit({
       threadId: "th",
       serverName: "s",
+      turnId: "t1",
       requestedSchema: {
         type: "object",
         required: ["name"],
@@ -311,9 +340,195 @@ describe("turn late and ambiguous events", () => {
     const reply = await turn.elicit({
       threadId: "th",
       serverName: "s",
+      turnId: "t1",
       message: "late?",
     });
     assert.equal((reply as { action: string }).action, "decline");
     assert.equal(approvals.list().length, 0);
+  });
+});
+
+const text = (id: string, body: string, turnId = "t1") => ({
+  threadId: "th",
+  turnId,
+  item: { type: "agentMessage", id, text: body },
+});
+const app = (id: string, turnId = "t1") => ({
+  threadId: "th",
+  turnId,
+  item: {
+    ...started.item,
+    id,
+    status: "completed",
+    mcpAppResourceUri: "ui://s/a.html",
+    result: { content: [], structuredContent: { id }, _meta: null },
+  },
+});
+
+describe("turn correlation and ordered items", () => {
+  it("given text and app items, then both are kept in native order by item id", async () => {
+    const { rpc } = fake();
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    await tick();
+    turn.notify("item/completed", text("m1", "before"));
+    turn.notify("item/completed", app("c1"));
+    turn.notify("item/completed", text("m2", "after"));
+    turn.notify("item/completed", text("m1", "before"));
+    turn.notify("turn/completed", done("completed"));
+    const state = turn.state();
+    assert.equal(state.status, "done");
+    if (state.status !== "done") return;
+    assert.deepEqual(
+      state.items.map((item) => (item.type === "text" ? item.text : item.part.toolCallId)),
+      ["before", "c1", "after"],
+    );
+    assert.equal(state.outcome.toolStatus, "completed");
+  });
+
+  it("given a text-only turn, then the reply is an item and no tool outcome exists", async () => {
+    const { rpc } = fake();
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    await tick();
+    turn.notify("item/completed", text("m1", "just words"));
+    turn.notify("turn/completed", done("completed"));
+    const state = turn.state();
+    assert.equal(state.status === "done" && state.items.length, 1);
+    assert.equal(state.status === "done" && state.outcome.toolStatus, undefined);
+  });
+
+  it("given events and a completion for another turn, then they are ignored", async () => {
+    const { rpc } = fake();
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    await tick();
+    turn.notify("item/completed", text("old", "stale", "t0"));
+    turn.notify("turn/completed", { threadId: "th", turn: { id: "t0", status: "completed" } });
+    assert.equal(turn.state().status, "running");
+    turn.notify("turn/completed", done("completed"));
+    const state = turn.state();
+    assert.deepEqual(state.status === "done" && state.items, []);
+  });
+
+  it("given notifications before turn/start answers, then they replay for the matching id only", async () => {
+    const { rpc } = fake(40);
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    turn.notify("item/completed", text("old", "stale", "t0"));
+    turn.notify("turn/completed", { threadId: "th", turn: { id: "t0", status: "completed" } });
+    turn.notify("item/completed", text("m1", "early"));
+    turn.notify("turn/completed", done("completed"));
+    assert.equal(turn.state().status, "running");
+    await tick(80);
+    const state = turn.state();
+    assert.equal(state.status === "done" && state.outcome.turnStatus, "completed");
+    assert.deepEqual(
+      state.status === "done" && state.items.map((item) => item.type === "text" && item.text),
+      ["early"],
+    );
+  });
+
+  it("given deltas and token usage before turn/start answers, then they never fill the early buffer", async () => {
+    const { rpc } = fake(500);
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    for (let i = 0; i < 200; i++) turn.notify("item/agentMessage/delta", { delta: "x" });
+    for (let i = 0; i < 200; i++) turn.notify("thread/tokenUsage/updated", {});
+    assert.equal(turn.state().status, "running");
+    await turn.release();
+  });
+
+  it("given an id that never arrives, then overflowing the early buffer fails closed as unknown", async () => {
+    const { rpc } = fake(500);
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    for (let i = 0; i < 65; i++) turn.notify("item/completed", text(`m${i}`, "x"));
+    const state = turn.state();
+    assert.equal(state.status === "done" && state.outcome.turnStatus, "unknown");
+    await turn.release();
+  });
+
+  it("given an unbound (null or missing turnId) elicitation, then it is declined and never queued", async () => {
+    const { rpc } = fake();
+    const approvals = createApprovals(1000);
+    const turn = createTurn(rpc, "th", approvals, "go", undefined);
+    await tick();
+    for (const turnId of [undefined, null]) {
+      const reply = await turn.elicit({ threadId: "th", serverName: "s", turnId });
+      assert.equal(reply.action, "decline");
+    }
+    assert.deepEqual(approvals.list(), []);
+    await turn.release();
+  });
+
+  it("given a delayed null-turnId request arriving during a continuation turn, then it is declined", async () => {
+    const approvals = createApprovals(1000);
+    const first = createTurn(fake().rpc, "th", approvals, "one", undefined);
+    await tick();
+    first.notify("turn/completed", done("completed"));
+    const second = createTurn(fake().rpc, "th", approvals, "two", undefined);
+    await tick();
+    const late = await second.elicit({ threadId: "th", serverName: "s", turnId: null });
+    assert.equal(late.action, "decline");
+    assert.deepEqual(approvals.list(), []);
+    await second.release();
+  });
+
+  it("given an overflowing early buffer and then a valid start response, then exactly one interrupt and no replay", async () => {
+    const { rpc, calls } = fake(60);
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    for (let i = 0; i < 65; i++) turn.notify("item/completed", text(`m${i}`, "x"));
+    turn.notify("turn/completed", done("completed"));
+    await tick(120);
+    const state = turn.state();
+    assert.equal(state.status === "done" && state.outcome.turnStatus, "unknown");
+    assert.deepEqual(state.status === "done" && state.items, []);
+    assert.equal(calls.filter((call) => call.method === "turn/interrupt").length, 1);
+    assert.equal(calls.filter((call) => call.method === "turn/start").length, 1);
+    await turn.release();
+    assert.equal(calls.filter((call) => call.method === "turn/interrupt").length, 1);
+  });
+
+  it("given more small items than the item cap before turn/start answers, then one interrupt and nothing published", async () => {
+    const { rpc, calls } = fake(60);
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    for (let i = 0; i <= MAX_TURN_ITEMS; i++) turn.notify("item/completed", text(`m${i}`, "x"));
+    turn.notify("turn/completed", done("completed"));
+    await tick(150);
+    const state = turn.state();
+    assert.equal(state.status === "done" && state.outcome.turnStatus, "unknown");
+    assert.deepEqual(state.status === "done" && state.items, []);
+    assert.equal(calls.filter((call) => call.method === "turn/interrupt").length, 1);
+    await turn.release();
+    assert.equal(calls.filter((call) => call.method === "turn/interrupt").length, 1);
+  });
+
+  it("given more items than the cap, or an oversized item, then the turn ends unknown and is interrupted once", async () => {
+    for (const flood of ["count", "bytes"]) {
+      const { rpc, calls } = fake();
+      const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+      await tick();
+      if (flood === "count")
+        for (let i = 0; i <= MAX_TURN_ITEMS; i++) turn.notify("item/completed", text(`m${i}`, "x"));
+      else turn.notify("item/completed", text("big", "x".repeat(MAX_RESPONSE_BYTES + 1)));
+      turn.notify("turn/completed", done("completed"));
+      await tick();
+      const state = turn.state();
+      assert.equal(state.status === "done" && state.outcome.turnStatus, "unknown");
+      assert.deepEqual(state.status === "done" && state.items, []);
+      assert.equal(calls.filter((call) => call.method === "turn/interrupt").length, 1);
+    }
+  });
+
+  it("given elicitations for another turn, and this turn, then only the foreign one is declined", async () => {
+    const { rpc } = fake();
+    const approvals = createApprovals(1000);
+    const turn = createTurn(rpc, "th", approvals, "go", undefined);
+    await tick();
+    const foreign = await turn.elicit({ threadId: "th", serverName: "s", turnId: "t0" });
+    assert.equal(foreign.action, "decline");
+    assert.deepEqual(approvals.list(), []);
+    const own = turn.elicit({ threadId: "th", serverName: "s", turnId: "t1" });
+    await tick();
+    const [pending] = approvals.list();
+    assert.ok(pending);
+    approvals.resolve(pending.id, "accept");
+    assert.equal((await own).action, "accept");
+    turn.notify("turn/completed", done("completed"));
   });
 });

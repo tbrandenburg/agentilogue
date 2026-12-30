@@ -113,9 +113,11 @@ describe("real Codex model turn", { skip: !enabled }, () => {
         result.outcome.approvals.map((a) => [a.kind, a.by]),
         [["mcp_tool_call", "user"]],
       );
-      assert.equal(result.part?.resourceUri, "ui://fixture/counter.html");
+      const shown = result.items.find((item) => item.type === "app");
+      assert.equal(shown?.type === "app" && shown.part.resourceUri, "ui://fixture/counter.html");
       assert.deepEqual(
-        ((result.part?.output ?? {}) as { structuredContent: unknown }).structuredContent,
+        ((shown?.type === "app" ? shown.part.output : {}) as { structuredContent: unknown })
+          .structuredContent,
         {
           count: 0,
           tool: "show_counter",
@@ -148,7 +150,10 @@ describe("real Codex model turn", { skip: !enabled }, () => {
     async () => {
       const { token } = await gateway.beginTurn(O, CALL, model);
       const result = done((await drive(gateway, token, "decline")).poll);
-      assert.equal(result.part, undefined);
+      assert.equal(
+        result.items.some((item) => item.type === "app"),
+        false,
+      );
       assert.equal(result.outcome.toolStatus, "failed");
       assert.match(result.outcome.toolError ?? "", /rejected/);
       assert.equal(result.outcome.approvals[0]?.decision, "decline");
@@ -211,7 +216,10 @@ describe("real Codex model turn", { skip: !enabled }, () => {
       assert.equal(result.outcome.turnStatus, "interrupted");
       assert.equal(result.outcome.toolStatus, "unknown");
       assert.equal(result.outcome.toolError, "interrupted - outcome unknown");
-      assert.equal(result.part, undefined);
+      assert.equal(
+        result.items.some((item) => item.type === "app"),
+        false,
+      );
     },
   );
 

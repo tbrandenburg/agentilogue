@@ -59,6 +59,11 @@ const Turn = z.object({
   method: z.literal("spike/turn"),
   prompt: z.string().min(1).max(2000),
 });
+const Continue = z.strictObject({
+  method: z.literal("spike/continue"),
+  prompt: z.string().min(1).max(2000),
+  expectedSeq: z.number().int().min(1),
+});
 const Poll = z.object({ method: z.literal("session/poll") });
 const Interrupt = z.object({ method: z.literal("session/interrupt") });
 const Resolve = z.object({
@@ -114,9 +119,11 @@ export const createSpikeHandler =
       const owner = originOf(request);
       const body = await readBody(request);
       const turn = Turn.safeParse(body);
-      if (turn.success && !realTurnEnabled()) return json({ error: "not found" }, 404);
+      const next = Continue.safeParse(body);
+      if ((turn.success || next.success) && !realTurnEnabled())
+        return json({ error: "not found" }, 404);
       if (
-        ![Start, Turn, Poll, Interrupt, Resolve, End, HostRequest].some(
+        ![Start, Turn, Continue, Poll, Interrupt, Resolve, End, HostRequest].some(
           (s) => s.safeParse(body).success,
         )
       )
@@ -128,6 +135,16 @@ export const createSpikeHandler =
         return json(await api.start(owner, FIXTURE_SERVER, FIXTURE_TOOL));
       if (turn.success)
         return json(await api.beginTurn(owner, turn.data.prompt, process.env[MODEL]));
+      if (next.success)
+        return json(
+          api.continueTurn(
+            token,
+            owner,
+            next.data.prompt,
+            next.data.expectedSeq,
+            process.env[MODEL],
+          ),
+        );
       if (Poll.safeParse(body).success) return json(api.poll(token, owner));
       const resolve = Resolve.safeParse(body);
       if (resolve.success) {

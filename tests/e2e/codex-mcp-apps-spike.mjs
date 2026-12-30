@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { openSync, rmSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { stopAndWait } from "../../lib/agent/codex-app-server-spike/process-stop.ts";
@@ -423,6 +423,87 @@ const authLeg = async () => {
   }
 };
 
+// No model, no auth: a stand-in `codex` on PATH answers text-only turns. Proves server-side continuation
+// (one thread/start, one turn/start per prompt), history in the regular Thread, and fail-closed races.
+const continuityLeg = async () => {
+  const root = await mkdtemp("/tmp/opencode/codex-continuity-");
+  let dev;
+  let browser;
+  try {
+    dev = await startServer("continuity", "dev", true, {
+      AGENTILOGUE_SPIKE_CODEX_REAL_TURN: "1",
+      AGENTILOGUE_SPIKE_CODEX_DIR: root,
+      PATH: `${join(process.cwd(), "tests/e2e/fake-codex")}:${process.env.PATH}`,
+    });
+    stops.push(dev.stop);
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    const methods = [];
+    let token;
+    page.on("pageerror", (error) => assert.fail(`page error: ${error.message}`));
+    page.on("request", (req) => {
+      if (!req.url().includes("/api/spikes/codex-mcp-apps")) return;
+      methods.push(JSON.parse(req.postData()).method);
+      token ??= req.headers()["x-spike-session"];
+    });
+    await page.goto(`${dev.base}/spikes/codex-mcp-apps?mode=turn`);
+    const send = page.getByRole("button", { name: "Send message" });
+    for (const [n, prompt] of [
+      [1, "alpha"],
+      [2, "beta"],
+      [3, "gamma"],
+    ]) {
+      await page.getByRole("textbox").fill(prompt);
+      await send.click();
+      await page.getByText(new RegExp(`^reply ${n} remembers`)).waitFor({ timeout: 20_000 });
+      if (n === 3)
+        assert.equal(await page.getByText(/^reply 2 remembers/).count(), 1, "turn 3 ended early");
+    }
+    await page.getByText("reply 3 remembers: alpha | beta | gamma").waitFor();
+    for (const earlier of [
+      "alpha",
+      "beta",
+      "reply 1 remembers: alpha",
+      "reply 2 remembers: alpha | beta",
+    ])
+      assert.equal(
+        await page.getByText(earlier, { exact: true }).count(),
+        1,
+        `${earlier} kept once`,
+      );
+    // races: stale and foreign continuations are rejected and never reach the app-server
+    const again = (headers, expectedSeq) =>
+      fetch(`${dev.base}/api/spikes/codex-mcp-apps`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: dev.base,
+          "x-spike-session": token,
+          ...headers,
+        },
+        body: JSON.stringify({ method: "spike/continue", prompt: "stale", expectedSeq }),
+      }).then((res) => res.status);
+    assert.equal(await again({}, 1), 409);
+    assert.equal(await again({}, 4), 409);
+    assert.equal(await again({ origin: "http://127.0.0.1:1" }, 3), 403);
+    assert.equal(await again({ "x-spike-session": "foreign" }, 3), 403);
+    const calls = (await readFile(join(root, "home/calls.log"), "utf8")).trim().split("\n");
+    assert.equal(calls.filter((m) => m === "thread/start").length, 1);
+    assert.equal(calls.filter((m) => m === "turn/start").length, 3);
+    assert.deepEqual(
+      methods.filter((m) => m === "spike/turn" || m === "spike/continue"),
+      ["spike/turn", "spike/continue", "spike/continue"],
+    );
+    await mkdir(".playwright-mcp", { recursive: true });
+    await page.screenshot({ path: ".playwright-mcp/issue-153-multi-turn.png" });
+    console.log("PASS multi-turn continuity: 1 thread/start, 3 turn/start, stale/foreign rejected");
+  } finally {
+    await browser?.close();
+    dev?.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+};
+
 // No model calls: prove the opt-in profile appears in the actual main-chat picker.
 const nativePickerLeg = async () => {
   const profile = await mkdtemp("/tmp/opencode/codex-native-picker-");
@@ -485,5 +566,6 @@ const negativeLeg = async () => {
 
 await positiveLeg();
 await authLeg();
+await continuityLeg();
 await nativePickerLeg();
 await negativeLeg();

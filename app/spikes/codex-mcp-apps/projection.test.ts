@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { applyPoll, isRunning, project, type View } from "./projection";
+import type { Poll } from "@/lib/agent/codex-app-server-spike/gateway";
+import type { Item, TurnOutcome } from "@/lib/agent/codex-app-server-spike/turn";
+import {
+  applyPoll,
+  canSendNext,
+  isRunning,
+  project,
+  rollbackTurn,
+  type TurnView,
+  type View,
+} from "./projection";
 
 type Loose = {
   approval?: { id?: string; approved?: boolean; resolution?: string };
@@ -12,7 +22,14 @@ type Loose = {
 const parts = (message: ReturnType<typeof project>[number] | undefined): Loose[] =>
   Array.isArray(message?.content) ? (message.content as unknown as Loose[]) : [];
 
-const base: View = { seen: [], answers: new Map() };
+const turn = (seq: number, extra: Partial<TurnView> = {}): TurnView => ({
+  seq,
+  prompt: `q${seq}`,
+  items: [],
+  seen: [],
+  ...extra,
+});
+const base: View = { turns: [turn(1)], ops: [], answers: new Map() };
 const elicitation = {
   id: "a1",
   kind: "elicitation" as const,
@@ -20,151 +37,208 @@ const elicitation = {
   server: "fixture",
   tool: "show_counter",
 };
-const finished = (toolStatus: "unknown" | "failed" | undefined, toolError?: string) => ({
-  poll: {
-    approvals: [],
-    turn: {
-      status: "done" as const,
-      outcome: {
-        turnStatus: "interrupted",
-        toolStatus,
-        toolError,
-        approvals: [],
-        uriSource: undefined,
-      },
-    },
+const outcome = (
+  toolStatus?: "unknown" | "failed" | "completed",
+  toolError?: string,
+  turnStatus = "completed",
+): TurnOutcome => ({ turnStatus, toolStatus, toolError, approvals: [], uriSource: undefined });
+const running = (seq: number, approvals: Poll["approvals"] = []): Poll => ({
+  approvals,
+  turn: { status: "running" },
+  seq,
+  canContinue: false,
+  maxTurns: 8,
+});
+const doneAt = (seq: number, items: Item[], out = outcome()): Poll => ({
+  approvals: [],
+  turn: { status: "done", outcome: out, items },
+  seq,
+  canContinue: true,
+  maxTurns: 8,
+});
+const app = (id: string): Item => ({
+  type: "app",
+  part: {
+    toolCallId: id,
+    toolName: "show_counter",
+    serverId: "fixture",
+    resourceUri: "ui://x",
+    text: "[]",
+    output: { content: [], id },
   },
 });
+const reply = (id: string, text: string): Item => ({ type: "text", id, text });
 
 describe("codex thread projection", () => {
   it("marks a pending approval requires-action with no result", () => {
-    const view: View = {
-      ...base,
-      prompt: "go",
-      seen: [elicitation],
-      poll: { approvals: [elicitation], turn: { status: "running" } },
-    };
+    const view = applyPoll(base, running(1, [elicitation]));
     const assistant = project(view)[1];
-    assert.deepEqual(assistant?.status, {
-      type: "requires-action",
-      reason: "tool-calls",
-    });
+    assert.deepEqual(assistant?.status, { type: "requires-action", reason: "tool-calls" });
     assert.equal(parts(assistant)[0]?.approval?.id, "a1");
     assert.equal(parts(assistant)[0]?.result, undefined);
     assert.equal(isRunning(view), true);
   });
 
   it("keeps answered and vanished approvals as receipts", () => {
-    const answered = project({
-      ...base,
-      seen: [elicitation],
-      answers: new Map([["a1", false]]),
-      poll: { approvals: [], turn: { status: "running" } },
-    });
-    assert.equal(parts(answered[0])[0]?.approval?.approved, false);
-    assert.equal(parts(answered[0])[0]?.result, "Not approved");
-    const expired = project({
-      ...base,
-      seen: [elicitation],
-      poll: { approvals: [], turn: undefined },
-    });
-    assert.equal(parts(expired[0])[0]?.approval?.resolution, "expired");
+    const pending = applyPoll(base, running(1, [elicitation]));
+    const answered = applyPoll({ ...pending, answers: new Map([["a1", false]]) }, running(1));
+    assert.equal(parts(project(answered)[1])[0]?.approval?.approved, false);
+    assert.equal(parts(project(answered)[1])[0]?.result, "Not approved");
+    const gone = parts(project(applyPoll(pending, running(1)))[1])[0];
+    assert.equal(gone?.approval?.resolution, "expired");
+    assert.equal(gone?.approval?.id, "a1");
   });
 
   it("renders an unknown tool outcome as an error, not success", () => {
-    const view: View = {
-      ...base,
-      prompt: "go",
-      ...finished("unknown", "interrupted - outcome unknown"),
-    };
+    const view = applyPoll(
+      base,
+      doneAt(1, [], outcome("unknown", "interrupted - outcome unknown", "interrupted")),
+    );
     const part = parts(project(view)[1])[0];
     assert.equal(part?.isError, true);
     assert.match(String(part?.result), /outcome unknown/);
     assert.equal(isRunning(view), false);
   });
 
-  it("renders a finished part as an mcp app carrying the tool result", () => {
-    const part = {
-      toolCallId: "t",
-      toolName: "show_counter",
-      serverId: "fixture",
-      resourceUri: "ui://x",
-      text: "[]",
-      output: { content: [] },
-    };
-    const first = parts(project({ ...base, part })[0])[0];
-    assert.deepEqual(first?.mcp, {
-      app: { resourceUri: "ui://x", serverId: "fixture" },
-    });
-    assert.deepEqual(first?.result, { content: [] });
+  it("says so when no tool, no app and no text appeared", () => {
+    const view = applyPoll(base, doneAt(1, [], outcome(undefined, undefined, "interrupted")));
+    assert.match(String(parts(project(view)[1])[0]?.text), /no MCP App was shown/);
   });
 
-  it("says so when no tool and no app appeared", () => {
-    const text = parts(project({ ...base, prompt: "x", ...finished(undefined) })[1])[0]?.text;
-    assert.match(String(text), /no MCP App was shown/);
+  it("renders a text-only reply as the assistant's text, not as an app or an error", () => {
+    const view = applyPoll(base, doneAt(1, [reply("m", "forty-two")]));
+    assert.deepEqual(parts(project(view)[1]), [{ type: "text", text: "forty-two" }]);
   });
 
-  it("keeps the app part's identity across later polls so the iframe is not re-notified", () => {
-    const part = {
-      toolCallId: "t",
-      toolName: "show_counter",
-      serverId: "fixture",
-      resourceUri: "ui://x",
-      text: "[]",
-      output: { content: [] },
-    };
-    const poll = () => ({
-      approvals: [],
-      turn: { ...finished(undefined).poll.turn, part: structuredClone(part) },
+  it("renders text and app items in native order, apps as mcp parts carrying the result", () => {
+    const view = applyPoll(base, doneAt(1, [reply("m1", "see"), app("c1"), reply("m2", "done")]));
+    const content = parts(project(view)[1]);
+    assert.equal(content[0]?.text, "see");
+    assert.deepEqual(content[1]?.mcp, { app: { resourceUri: "ui://x", serverId: "fixture" } });
+    assert.equal(content[2]?.text, "done");
+  });
+});
+
+describe("codex multi-turn projection", () => {
+  const settled = applyPoll(base, doneAt(1, [app("c1")]));
+  const second: View = { ...settled, turns: [...settled.turns, turn(2)] };
+
+  it("given a rejected continue, when the optimistic turn is rolled back, then the composer is usable again", () => {
+    assert.equal(canSendNext(second), false);
+    const rolled = rollbackTurn(second, 2);
+    assert.deepEqual(
+      rolled.turns.map((t) => t.seq),
+      [1],
+    );
+    assert.equal(canSendNext(rolled), true);
+    assert.equal(rollbackTurn(settled, 1).turns.length, 0);
+  });
+
+  it("uses stable per-turn message ids and keeps earlier turns when a follow-up appends", () => {
+    const first = project(settled).map((m) => m.id);
+    const after = project(applyPoll(second, running(2)));
+    assert.deepEqual(first, ["user-1", "assistant-1"]);
+    assert.deepEqual(
+      after.map((m) => m.id),
+      ["user-1", "assistant-1", "user-2"],
+    );
+    const next = project(applyPoll(second, doneAt(2, [reply("m", "more"), app("c2")])));
+    assert.deepEqual(
+      next.map((m) => m.id),
+      ["user-1", "assistant-1", "user-2", "assistant-2"],
+    );
+  });
+
+  it("keeps the first widget's result identity and ignores rolled-back polls", () => {
+    const before = project(settled)[1];
+    const resultBefore = parts(before)[0]?.result;
+    const forward = applyPoll(second, doneAt(2, [app("c2")]));
+    const rolledBack = applyPoll(forward, doneAt(1, [app("c1-again")]));
+    assert.equal(rolledBack, forward);
+    assert.equal(parts(project(forward)[1])[0]?.result, resultBefore);
+    const replay = applyPoll(forward, doneAt(2, [app("c2-different")]));
+    assert.equal(replay.turns[1]?.items, forward.turns[1]?.items);
+    assert.notEqual(parts(project(forward)[3])[0]?.result, resultBefore);
+  });
+
+  it("does not resurrect an approval or attach it to a later turn", () => {
+    const pending = applyPoll(base, running(1, [elicitation]));
+    const answered = applyPoll(
+      { ...pending, answers: new Map([["a1", true]]) },
+      doneAt(1, [app("c1")]),
+    );
+    const next = applyPoll({ ...answered, turns: [...answered.turns, turn(2)] }, running(2));
+    assert.deepEqual(
+      next.turns.map((t) => t.seen.length),
+      [1, 0],
+    );
+    assert.equal(parts(project(next)[1])[0]?.approval?.approved, true);
+    assert.equal(
+      project(next).some((m) => m.id === "assistant-2" && parts(m).some((p) => p.approval)),
+      false,
+    );
+  });
+
+  it("enables the composer only after the exact current turn settled and the server says continue", () => {
+    assert.equal(canSendNext({ turns: [], ops: [], answers: new Map() }), true);
+    assert.equal(canSendNext(base), false);
+    assert.equal(canSendNext(applyPoll(base, running(1))), false);
+    assert.equal(canSendNext(settled), true);
+    assert.equal(canSendNext(second), false);
+    assert.equal(canSendNext(applyPoll(second, doneAt(1, []))), false);
+    assert.equal(canSendNext({ ...settled, error: "Codex session ended" }), false);
+    const unsafe = applyPoll(base, {
+      ...doneAt(1, [], outcome(undefined, undefined, "timed-out")),
+      canContinue: false,
+      maxTurns: 8,
     });
-    const first = applyPoll(base, poll());
-    const second = applyPoll(first, poll());
-    assert.equal(first.part?.toolCallId, "t");
-    assert.equal(second.part, first.part);
-    const output = parts(project({ ...second, prompt: "x" })[1])[0]?.result;
-    assert.equal(output, first.part?.output);
-    assert.equal(parts(project(applyPoll(base, { approvals: [], turn: undefined }))[0]).length, 0);
+    assert.equal(canSendNext(unsafe), false);
+  });
+
+  it("given an app approval first seen after a newer turn started, then it is session-level, not that turn's", () => {
+    const appCall = { ...elicitation, id: "op1", kind: "app-tool-call" as const };
+    const view = applyPoll(second, running(2, [appCall]));
+    assert.deepEqual(view.turns[1]?.seen, []);
+    assert.deepEqual(
+      view.ops.map((a) => a.id),
+      ["op1"],
+    );
+    assert.equal(view.turns[0], second.turns[0]);
+    const messages = project(view);
+    assert.deepEqual(
+      messages.map((m) => m.id),
+      ["user-1", "assistant-1", "user-2", "session-approvals"],
+    );
+    assert.equal(parts(messages.at(-1))[0]?.approval?.id, "op1");
+  });
+
+  it("given the conversation limit, then the composer stays off and the thread says why without evicting widgets", () => {
+    const full = applyPoll(settled, { ...doneAt(1, [app("c1")]), seq: 1, maxTurns: 1 });
+    assert.equal(canSendNext(full), false);
+    const messages = project(full);
+    assert.deepEqual(
+      messages.map((m) => m.id),
+      ["user-1", "assistant-1"],
+    );
+    const content = parts(messages[1]);
+    assert.ok(content.some((part) => part.mcp));
+    assert.match(String(content.at(-1)?.text), /Conversation limit reached \(1 turns\)/);
+  });
+
+  it("adopts a turn the server reports beyond the optimistic one instead of dropping it", () => {
+    const view = applyPoll(settled, doneAt(2, [reply("m", "late")]));
+    assert.deepEqual(
+      view.turns.map((t) => t.seq),
+      [1, 2],
+    );
+    assert.equal(parts(project(view).at(-1))[0]?.text, "late");
   });
 
   it("accumulates seen approvals once, in arrival order", () => {
-    const next = applyPoll(applyPoll(base, { approvals: [elicitation], turn: undefined }), {
-      approvals: [elicitation],
-      turn: undefined,
-    });
+    const next = applyPoll(applyPoll(base, running(1, [elicitation])), running(1, [elicitation]));
     assert.deepEqual(
-      next.seen.map((a) => a.id),
+      next.turns[0]?.seen.map((a) => a.id),
       ["a1"],
     );
-    assert.equal(next.part, undefined);
-  });
-
-  it("keeps the user's answer as the receipt when a later poll omits the approval", () => {
-    const pending = applyPoll(base, { approvals: [elicitation], turn: undefined });
-    const answered = { ...pending, answers: new Map([["a1", false]]) };
-    const after = applyPoll(answered, { approvals: [], turn: undefined });
-    const content = parts(project(after)[0])[0];
-    assert.equal(content?.approval?.approved, false);
-    assert.equal(content?.approval?.resolution, undefined);
-    assert.equal(content?.result, "Not approved");
-    assert.deepEqual(
-      after.seen.map((a) => a.id),
-      ["a1"],
-    );
-    const approved = applyPoll(
-      { ...pending, answers: new Map([["a1", true]]) },
-      {
-        approvals: [],
-        turn: undefined,
-      },
-    );
-    assert.equal(parts(project(approved)[0])[0]?.result, "Approved");
-  });
-
-  it("reports expired only when an approval vanishes without a user answer", () => {
-    const pending = applyPoll(base, { approvals: [elicitation], turn: undefined });
-    const gone = parts(project(applyPoll(pending, { approvals: [], turn: undefined }))[0])[0];
-    assert.equal(gone?.approval?.resolution, "expired");
-    assert.equal(gone?.approval?.approved, undefined);
-    assert.equal(gone?.approval?.id, "a1");
   });
 });

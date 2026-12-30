@@ -21,19 +21,47 @@ import {
   jsonBytes,
   sanitizeUiMeta,
 } from "./policy";
-import { DISCONNECTED, createTurn, type Part, type Turn, type TurnState } from "./turn";
+import {
+  DISCONNECTED,
+  SAFE_TURN_STATUSES,
+  createTurn,
+  type Part,
+  type Turn,
+  type TurnState,
+} from "./turn";
 
 export { Denied } from "./policy";
 export type { Decision } from "./approvals";
 export type { TurnOutcome } from "./turn";
 
-export type Poll = { approvals: Approval[]; turn: TurnState | undefined };
+/** `seq` is the server-owned sequence of the current/most recent turn (0 = fixture session, no turn). */
+export type Poll = {
+  approvals: Approval[];
+  turn: TurnState | undefined;
+  seq: number;
+  /** True only after a trustworthy terminal state: the next turn may be started on this thread. */
+  canContinue: boolean;
+  /** Conversation limits the client mirrors: most turns per session. */
+  maxTurns: number;
+};
 
 export type McpAppsGateway = {
   /** Deterministic fixture path (no model): the gateway itself starts a thread and runs the tool once. */
   start: (owner: string, server: string, tool: string) => Promise<{ token: string; part: Part }>;
   /** Real model turn on a new thread; the browser then polls and resolves approvals. */
-  beginTurn: (owner: string, prompt: string, model?: string) => Promise<{ token: string }>;
+  beginTurn: (
+    owner: string,
+    prompt: string,
+    model?: string,
+  ) => Promise<{ token: string; seq: number }>;
+  /** Next turn on the session's existing thread; `expectedSeq` must be the last settled turn. */
+  continueTurn: (
+    token: string | null,
+    owner: string,
+    prompt: string,
+    expectedSeq: number,
+    model?: string,
+  ) => { seq: number };
   poll: (token: string | null, owner: string) => Poll;
   resolve: (token: string | null, owner: string, id: string, decision: Decision) => void;
   interrupt: (token: string | null, owner: string) => Promise<void>;
@@ -58,7 +86,15 @@ type Session = {
   expires: number;
   approvals: Approvals;
   turn?: Turn;
+  seq: number;
+  /** The one (server, resource) registration this conversation may render; fixed by the first delivery. */
+  scope?: { server: string; uri: string };
+  /** The Codex child disconnected: no further native dispatch, history stays as it was. */
+  dead?: boolean;
+  appCalls: number;
 };
+export const MAX_CONVERSATION_TURNS = 8;
+const MAX_APP_CALLS = 32;
 
 // App-owned authorization in front of the native operations. Codex App Server itself does not enforce
 // tool visibility, tool existence, resource allow-listing, thread ownership or app-call approval.
@@ -111,15 +147,37 @@ export const createMcpAppsGateway = (
       owner,
       expires: Date.now() + ttl,
       approvals: createApprovals(options.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS),
+      seq: 0,
+      appCalls: 0,
     };
     sessions.set(token, session);
     return { token, session };
+  };
+  const settled = (session: Session) => {
+    const state = session.turn?.state();
+    // an MCP call that started but never completed may still have side effects: never continue past it
+    return (
+      !session.dead &&
+      state?.status === "done" &&
+      SAFE_TURN_STATUSES.includes(state.outcome.turnStatus) &&
+      state.outcome.toolStatus !== "unknown"
+    );
+  };
+  // Single registration per conversation: the first delivered (server, resource) pair owns it and
+  // repeated instances of that same pair are fine; anything else is never granted.
+  const grant = (session: Session, server: string, uri: string) => {
+    session.scope ??= { server, uri };
+    return session.scope.server === server && session.scope.uri === uri;
   };
   const byThread = (threadId: unknown) =>
     [...sessions.values()].find((session) => session.threadId === threadId);
 
   rpc.subscribe((method, params) => {
-    if (method === DISCONNECTED) return sessions.forEach((s) => s.turn?.notify(method, params));
+    if (method === DISCONNECTED)
+      return sessions.forEach((s) => {
+        s.dead = true;
+        s.turn?.notify(method, params);
+      });
     const threadId = (params as { threadId?: unknown } | undefined)?.threadId;
     byThread(threadId)?.turn?.notify(method, params);
   });
@@ -174,16 +232,34 @@ export const createMcpAppsGateway = (
     if (!parsed.success) throw new Denied("unsupported method", 400);
     const request = parsed.data;
     const server = request.params.serverId;
+    // The stock renderer sends only serverId (no widget origin): a call is bound to the server of the
+    // conversation's single registration, a read to that exact pair; exact per-widget authorization is a GAP.
+    const allowed =
+      request.method === "tools/call"
+        ? session.scope?.server === server
+        : session.scope?.server === server && session.scope.uri === request.params.uri;
+    if (!allowed)
+      throw new Denied(
+        "app result not delivered in this session (one registration per conversation)",
+        403,
+      );
     if (request.method === "tools/call") {
       if (jsonBytes(request.params.arguments ?? {}) > MAX_ARGUMENT_BYTES)
         throw new Denied("arguments too large", 413);
       checkPending(session);
-      const found = (await tools(session.threadId, server)).find(
-        (tool) => tool.name === request.params.name,
-      );
-      const visibility = found?._meta?.ui?.visibility ?? ["model", "app"];
-      if (!found || !visibility.includes("app")) throw new Denied("tool not callable by apps", 403);
+      if (session.appCalls >= MAX_APP_CALLS) throw new Denied("too many app tool calls", 429);
+      const callable = async () => {
+        const found = (await tools(session.threadId, server)).find(
+          (tool) => tool.name === request.params.name,
+        );
+        const visibility = found?._meta?.ui?.visibility ?? ["model", "app"];
+        if (!found || !visibility.includes("app"))
+          throw new Denied("tool not callable by apps", 403);
+        return found;
+      };
+      const found = await callable();
       live(token, owner); // the session may have ended while descriptors loaded; ask() re-enforces the cap
+      session.appCalls += 1;
       // Codex does not ask for app-initiated calls: the user must, or the call is denied.
       const answer = await session.approvals.ask({
         kind: "app-tool-call",
@@ -193,6 +269,7 @@ export const createMcpAppsGateway = (
         arguments: request.params.arguments,
       });
       if (answer.decision !== "accept") throw new Denied(`tool call denied (${answer.by})`, 403);
+      await callable().catch(outcomeUnknown); // declaration and visibility are revalidated after the wait
       live(token, owner);
       return capped(
         await callTool(session.threadId, server, request.params.name, request.params.arguments),
@@ -218,6 +295,24 @@ export const createMcpAppsGateway = (
     );
   };
 
+  // An app result is granted exactly when it is published; one that cannot be granted is shown as an
+  // ordinary note instead, so a widget never renders without its grant.
+  const present = (session: Session, state: Extract<TurnState, { status: "done" }>): TurnState => ({
+    ...state,
+    items: state.items.map((item) =>
+      item.type !== "app" || grant(session, item.part.serverId, item.part.resourceUri)
+        ? item
+        : {
+            type: "text",
+            id: item.part.toolCallId,
+            text: `MCP App from "${item.part.serverId}" not shown: one registration (server and resource) per conversation.`,
+          },
+    ),
+  });
+
+  const turnOf = (session: Session, prompt: string, model: string | undefined) =>
+    createTurn(rpc, session.threadId, session.approvals, prompt, model, options.turnTimeoutMs);
+
   return {
     start: async (owner, server, tool) => {
       const { token, session } = await open(owner);
@@ -228,6 +323,7 @@ export const createMcpAppsGateway = (
         const resourceUri = descriptor?._meta?.ui?.resourceUri;
         if (!resourceUri) throw new Denied("tool has no MCP App", 400);
         const result = await callTool(session.threadId, server, tool, {});
+        grant(session, server, resourceUri);
         return {
           token,
           part: {
@@ -249,21 +345,32 @@ export const createMcpAppsGateway = (
     },
     beginTurn: async (owner, prompt, model) => {
       const { token, session } = await open(owner);
-      session.turn = createTurn(
-        rpc,
-        session.threadId,
-        session.approvals,
-        prompt,
-        model,
-        options.turnTimeoutMs,
-      );
-      return { token };
+      session.seq = 1;
+      session.turn = turnOf(session, prompt, model);
+      return { token, seq: session.seq };
+    },
+    // Everything up to the reservation is synchronous: duplicate and concurrent requests see it.
+    continueTurn: (token, owner, prompt, expectedSeq, model) => {
+      const { session } = live(token, owner);
+      if (!session.turn) throw new Denied("session has no turn to continue", 409);
+      if (session.turn.state().status !== "done") throw new Denied("turn still running", 409);
+      if (session.seq !== expectedSeq) throw new Denied("stale turn sequence", 409);
+      if (!settled(session)) throw new Denied("previous turn outcome unknown", 409);
+      if (session.seq >= MAX_CONVERSATION_TURNS)
+        throw new Denied("conversation limit reached", 409);
+      session.seq += 1;
+      session.turn = turnOf(session, prompt, model);
+      return { seq: session.seq };
     },
     poll: (token, owner) => {
       const { session } = live(token, owner);
+      const state = session.turn?.state();
       return {
         approvals: session.approvals.list(),
-        turn: session.turn?.state(),
+        turn: state?.status === "done" ? present(session, state) : state,
+        seq: session.seq,
+        canContinue: settled(session) && session.seq < MAX_CONVERSATION_TURNS,
+        maxTurns: MAX_CONVERSATION_TURNS,
       };
     },
     resolve: (token, owner, id, decision) =>
