@@ -222,11 +222,10 @@ const positiveLeg = async () => {
     // Generic host sizing: honor tall standard notifications, clamp, then shrink.
     for (const height of [1100, 1600, 240]) {
       await frame.locator("#resize").click();
-      await page.waitForFunction(
-        (height) =>
-          document.querySelector("[data-mcp-app-resource]")?.clientHeight === height,
-        height,
-      );
+      await page.waitForFunction((height) => {
+        const container = document.querySelector("[data-mcp-app-resource]");
+        return container?.clientHeight === height;
+      }, height);
     }
     // app-initiated call: nothing runs until the user answers; Deny is an explicit denial
     const allow = page.getByRole("button", { name: "Allow", exact: true });
