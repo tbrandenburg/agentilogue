@@ -544,3 +544,39 @@ describe("gateway single registration scope and bounds (fake RPC)", () => {
     assert.equal(count(calls, "turn/start"), MAX_CONVERSATION_TURNS);
   });
 });
+
+describe("gateway live progress trace (fake RPC)", () => {
+  it("given a fixture trace, then progress is polled before the widget and a completed tool is visible while the turn still runs", async () => {
+    const setup = fake();
+    const gateway = createMcpAppsGateway(setup.rpc, "/w");
+    const { token } = await gateway.beginTurn(O, "p");
+    await tick();
+    const base = { threadId: "th1", turnId: "t1" };
+    const live = () => {
+      const turn = gateway.poll(token, O).turn;
+      return turn?.status === "running" ? turn : undefined;
+    };
+    setup.emit("item/agentMessage/delta", { ...base, itemId: "m1", delta: "Preparing" });
+    assert.deepEqual(live()?.text, [{ id: "m1", text: "Preparing" }]);
+    setup.emit("item/agentMessage/delta", { ...base, itemId: "m1", delta: " chart" });
+    setup.emit("item/started", {
+      ...base,
+      item: { ...appItem, status: "inProgress", result: null },
+    });
+    setup.emit("item/mcpToolCall/progress", { ...base, itemId: "c1", message: "building" });
+    setup.emit("item/mcpToolCall/progress", { ...base, itemId: "other", message: "foreign" });
+    assert.deepEqual(live()?.text, [{ id: "m1", text: "Preparing chart" }]);
+    assert.deepEqual(live()?.tools, [
+      { id: "c1", tool: "t", status: "running", message: "building" },
+    ]);
+    setup.emit("item/completed", { ...base, item: appItem });
+    assert.deepEqual(live()?.tools, [{ id: "c1", tool: "t", status: "completed" }]);
+    setup.emit("turn/completed", { threadId: "th1", turn: { id: "t1", status: "completed" } });
+    const poll = gateway.poll(token, O);
+    assert.equal(poll.turn?.status, "done");
+    assert.equal(poll.turn?.status === "done" && poll.turn.items.length, 1);
+    // late progress after settlement cannot reopen anything
+    setup.emit("item/agentMessage/delta", { ...base, itemId: "m1", delta: "late" });
+    assert.equal(gateway.poll(token, O).turn?.status, "done");
+  });
+});

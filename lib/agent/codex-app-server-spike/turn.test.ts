@@ -401,7 +401,10 @@ describe("turn correlation and ordered items", () => {
     const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
     await tick();
     turn.notify("item/completed", text("old", "stale", "t0"));
-    turn.notify("turn/completed", { threadId: "th", turn: { id: "t0", status: "completed" } });
+    turn.notify("turn/completed", {
+      threadId: "th",
+      turn: { id: "t0", status: "completed" },
+    });
     assert.equal(turn.state().status, "running");
     turn.notify("turn/completed", done("completed"));
     const state = turn.state();
@@ -412,7 +415,10 @@ describe("turn correlation and ordered items", () => {
     const { rpc } = fake(40);
     const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
     turn.notify("item/completed", text("old", "stale", "t0"));
-    turn.notify("turn/completed", { threadId: "th", turn: { id: "t0", status: "completed" } });
+    turn.notify("turn/completed", {
+      threadId: "th",
+      turn: { id: "t0", status: "completed" },
+    });
     turn.notify("item/completed", text("m1", "early"));
     turn.notify("turn/completed", done("completed"));
     assert.equal(turn.state().status, "running");
@@ -449,7 +455,11 @@ describe("turn correlation and ordered items", () => {
     const turn = createTurn(rpc, "th", approvals, "go", undefined);
     await tick();
     for (const turnId of [undefined, null]) {
-      const reply = await turn.elicit({ threadId: "th", serverName: "s", turnId });
+      const reply = await turn.elicit({
+        threadId: "th",
+        serverName: "s",
+        turnId,
+      });
       assert.equal(reply.action, "decline");
     }
     assert.deepEqual(approvals.list(), []);
@@ -463,7 +473,11 @@ describe("turn correlation and ordered items", () => {
     first.notify("turn/completed", done("completed"));
     const second = createTurn(fake().rpc, "th", approvals, "two", undefined);
     await tick();
-    const late = await second.elicit({ threadId: "th", serverName: "s", turnId: null });
+    const late = await second.elicit({
+      threadId: "th",
+      serverName: "s",
+      turnId: null,
+    });
     assert.equal(late.action, "decline");
     assert.deepEqual(approvals.list(), []);
     await second.release();
@@ -520,7 +534,11 @@ describe("turn correlation and ordered items", () => {
     const approvals = createApprovals(1000);
     const turn = createTurn(rpc, "th", approvals, "go", undefined);
     await tick();
-    const foreign = await turn.elicit({ threadId: "th", serverName: "s", turnId: "t0" });
+    const foreign = await turn.elicit({
+      threadId: "th",
+      serverName: "s",
+      turnId: "t0",
+    });
     assert.equal(foreign.action, "decline");
     assert.deepEqual(approvals.list(), []);
     const own = turn.elicit({ threadId: "th", serverName: "s", turnId: "t1" });
@@ -530,5 +548,159 @@ describe("turn correlation and ordered items", () => {
     approvals.resolve(pending.id, "accept");
     assert.equal((await own).action, "accept");
     turn.notify("turn/completed", done("completed"));
+  });
+});
+
+describe("turn live progress", () => {
+  const delta = (delta: string, extra: Record<string, unknown> = {}) => ({
+    threadId: "th",
+    turnId: "t1",
+    itemId: "m1",
+    delta,
+    ...extra,
+  });
+  const message = (text: string) => ({
+    threadId: "th",
+    turnId: "t1",
+    item: { type: "agentMessage", id: "m1", text },
+  });
+  const liveText = (turn: ReturnType<typeof createTurn>) => {
+    const state = turn.state();
+    return state.status === "running" ? (state.text ?? []).map((entry) => entry.text) : [];
+  };
+  const open = async () => {
+    const { rpc, calls } = fake();
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    await tick();
+    return { turn, calls };
+  };
+
+  it("given ordered deltas, then the running state shows them concatenated before completion", async () => {
+    const { turn } = await open();
+    turn.notify("item/agentMessage/delta", delta("Hel"));
+    turn.notify("item/agentMessage/delta", delta("lo"));
+    assert.deepEqual(liveText(turn), ["Hello"]);
+    assert.equal(turn.state().status, "running");
+  });
+
+  it("given an authoritative item/completed, then the text is shown once and late deltas are ignored", async () => {
+    const { turn } = await open();
+    turn.notify("item/agentMessage/delta", delta("Hel"));
+    turn.notify("item/completed", message("Hello"));
+    turn.notify("item/agentMessage/delta", delta("lo"));
+    assert.deepEqual(liveText(turn), ["Hello"]);
+    turn.notify("turn/completed", done("completed"));
+    const state = turn.state();
+    assert.equal(state.status, "done");
+    if (state.status !== "done") return;
+    assert.deepEqual(state.items, [{ type: "text", id: "m1", text: "Hello" }]);
+  });
+
+  it("given deltas before turn/start answers, then they are dropped and the completed text stays authoritative", async () => {
+    const { rpc } = fake(30);
+    const turn = createTurn(rpc, "th", createApprovals(1000), "go", undefined);
+    turn.notify("item/agentMessage/delta", delta("a"));
+    turn.notify("item/completed", message("ab"));
+    await tick(60);
+    assert.deepEqual(liveText(turn), ["ab"]);
+    turn.notify("turn/completed", done("completed"));
+    const state = turn.state();
+    assert.deepEqual(state.status === "done" && state.items, [
+      { type: "text", id: "m1", text: "ab" },
+    ]);
+  });
+
+  it("given foreign turn ids, malformed or reasoning events, then nothing is retained", async () => {
+    const { turn } = await open();
+    turn.notify("item/agentMessage/delta", delta("x", { turnId: "other" }));
+    turn.notify("item/agentMessage/delta", {
+      turnId: "t1",
+      itemId: "m1",
+      delta: 7,
+    });
+    turn.notify("item/reasoning/textDelta", delta("secret"));
+    turn.notify("item/mcpToolCall/progress", {
+      turnId: "t1",
+      itemId: "unknown",
+      message: "m",
+    });
+    assert.deepEqual(turn.state(), { status: "running", text: [], tools: [] });
+  });
+
+  it("given an oversize delta stream, then the turn fails closed with an interrupt", async () => {
+    const { turn, calls } = await open();
+    turn.notify("item/agentMessage/delta", delta("x".repeat(MAX_RESPONSE_BYTES + 1)));
+    const state = turn.state();
+    assert.equal(state.status, "done");
+    if (state.status !== "done") return;
+    assert.equal(state.outcome.turnStatus, "unknown");
+    assert.deepEqual(state.items, []);
+    await tick();
+    assert.equal(calls.filter((call) => call.method === "turn/interrupt").length, 1);
+  });
+
+  it("given two ~600 KB completed messages in one turn, then the turn is not aborted", async () => {
+    const { turn } = await open();
+    const big = (id: string) => ({
+      threadId: "th",
+      turnId: "t1",
+      item: { type: "agentMessage", id, text: "x".repeat(600_000) },
+    });
+    turn.notify("item/completed", big("a"));
+    turn.notify("item/completed", big("b"));
+    assert.equal(turn.state().status, "running");
+    turn.notify("turn/completed", done("completed"));
+    const state = turn.state();
+    assert.equal(state.status === "done" && state.items.length, 2);
+  });
+
+  it("given a late item/started after item/completed, then the tool stays completed", async () => {
+    const { turn } = await open();
+    turn.notify("item/completed", { ...started, item: { ...started.item, status: "completed" } });
+    turn.notify("item/started", started);
+    assert.deepEqual(turn.state(), {
+      status: "running",
+      text: [],
+      tools: [{ id: "i", tool: "x", status: "completed" }],
+    });
+  });
+
+  it("given a tool start and repeated progress, then only the latest message is shown and it clears on completion", async () => {
+    const { turn } = await open();
+    turn.notify("item/started", started);
+    const progress = (message: string) => ({
+      threadId: "th",
+      turnId: "t1",
+      itemId: "i",
+      message,
+    });
+    turn.notify("item/mcpToolCall/progress", progress("one"));
+    turn.notify("item/mcpToolCall/progress", progress("two"));
+    assert.deepEqual(turn.state(), {
+      status: "running",
+      text: [],
+      tools: [{ id: "i", tool: "x", status: "running", message: "two" }],
+    });
+    turn.notify("item/completed", {
+      ...started,
+      item: { ...started.item, status: "completed" },
+    });
+    turn.notify("item/mcpToolCall/progress", progress("late"));
+    assert.deepEqual(turn.state(), {
+      status: "running",
+      text: [],
+      tools: [{ id: "i", tool: "x", status: "completed" }],
+    });
+  });
+
+  it("given a settled turn, then live text is gone and late deltas change nothing", async () => {
+    const { turn } = await open();
+    turn.notify("item/agentMessage/delta", delta("partial"));
+    turn.notify("turn/completed", done("interrupted"));
+    turn.notify("item/agentMessage/delta", delta("more"));
+    const state = turn.state();
+    assert.equal(state.status, "done");
+    if (state.status !== "done") return;
+    assert.deepEqual(state.items, []);
   });
 });

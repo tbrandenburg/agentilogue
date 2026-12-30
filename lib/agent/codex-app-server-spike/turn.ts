@@ -50,6 +50,19 @@ export const Elicitation = z.object({
     .nullish(),
 });
 
+const TextDelta = z.object({
+  turnId: z.string(),
+  itemId: z.string(),
+  delta: z.string(),
+});
+const ToolProgress = z.object({
+  turnId: z.string(),
+  itemId: z.string(),
+  message: z.string(),
+});
+
+const REPLAYED = new Set(["item/started", "item/completed", "turn/completed"]);
+
 export const DISCONNECTED = "app-server/disconnected";
 // The whole turn includes model generation and approvals, not just tool execution.
 export const TURN_TIMEOUT_MS = 300_000;
@@ -57,6 +70,7 @@ export const MAX_APPROVAL_ARGUMENT_BYTES = 4096;
 export const MAX_EARLY_NOTIFICATIONS = 64;
 /** Retained per turn: items and bytes (same byte limit as a gateway response). Overflow ends the turn as unknown. */
 export const MAX_TURN_ITEMS = 16;
+export const MAX_PROGRESS_CHARS = 200;
 /** Only a native terminal status (or a rejected start) proves nothing more will run on the thread. */
 export const SAFE_TURN_STATUSES = ["completed", "failed", "interrupted"];
 
@@ -84,8 +98,18 @@ export type Part = {
 };
 /** Completed items of a turn in native order. */
 export type Item = { type: "text"; id: string; text: string } | { type: "app"; part: Part };
+/** Bounded user-visible progress of a running turn; never contains reasoning, tool arguments or logs. */
+export type Live = {
+  text: { id: string; text: string }[];
+  tools: {
+    id: string;
+    tool: string;
+    status: "running" | "completed" | "failed";
+    message?: string;
+  }[];
+};
 export type TurnState =
-  | { status: "running" }
+  | ({ status: "running" } & Partial<Live>)
   | { status: "done"; outcome: TurnOutcome; items: Item[] };
 
 // One model turn on a thread owned by a session. Elicitations (Codex's model-initiated approvals) are
@@ -109,6 +133,10 @@ export const createTurn = (
   let earlyBytes = 0;
   let turnId: string | undefined;
   let state: TurnState = { status: "running" };
+  // Agent-message text by item id in arrival order; an item/completed text is authoritative and closes it.
+  const texts = new Map<string, { text: string; bytes: number; closed: boolean }>();
+  const progress = new Map<string, string>();
+  let liveBytes = 0;
   let stopRequested = false;
   let idKnown = () => {};
   const ready = new Promise<void>((resolve) => (idKnown = resolve));
@@ -184,6 +212,8 @@ export const createTurn = (
               },
             ];
           });
+    texts.clear();
+    progress.clear();
     state = { status: "done", outcome, items: shownItems };
     // timeout before the id is known: interrupt on arrival, as for an explicit stop
     if (turnStatus === "timed-out") {
@@ -206,7 +236,24 @@ export const createTurn = (
       jsonBytes(entry) > MAX_RESPONSE_BYTES
     )
       return abort();
+    const stored = items.get(entry.id);
+    // a late non-terminal notification must not regress a terminal entry
+    if (
+      stored?.type === "mcpToolCall" &&
+      (stored.status === "completed" || stored.status === "failed") &&
+      entry.type === "mcpToolCall" &&
+      entry.status !== "completed" &&
+      entry.status !== "failed"
+    )
+      return;
     items.set(entry.id, entry);
+  };
+  const setText = (id: string, text: string) => {
+    const prev = texts.get(id);
+    if (!prev && texts.size >= MAX_TURN_ITEMS) return abort();
+    // authoritative text is bounded per item by keep, not by the shared live-delta total
+    if (prev && !prev.closed) liveBytes -= prev.bytes;
+    texts.set(id, { text, bytes: Buffer.byteLength(text), closed: true });
   };
   const handle = (method: string, params: unknown) => {
     if (method === "item/started" || method === "item/completed") {
@@ -216,7 +263,34 @@ export const createTurn = (
       if (call.success) return keep(call.data);
       const text =
         method === "item/completed" ? AgentMessageItem.safeParse(note.data.item) : undefined;
-      if (text?.success) keep(text.data);
+      if (!text?.success) return;
+      setText(text.data.id, text.data.text);
+      if (state.status === "running") keep(text.data);
+      return;
+    }
+    if (method === "item/agentMessage/delta") {
+      const note = TextDelta.safeParse(params);
+      if (!note.success || note.data.turnId !== turnId) return;
+      const prev = texts.get(note.data.itemId);
+      if (prev?.closed) return;
+      // bytes tracked per entry so each delta costs O(delta), not O(text so far)
+      const bytes = (prev?.bytes ?? 0) + Buffer.byteLength(note.data.delta);
+      if (!prev && texts.size >= MAX_TURN_ITEMS) return abort();
+      liveBytes += Buffer.byteLength(note.data.delta);
+      if (liveBytes > MAX_RESPONSE_BYTES) return abort();
+      texts.set(note.data.itemId, {
+        text: (prev?.text ?? "") + note.data.delta,
+        bytes,
+        closed: false,
+      });
+      return;
+    }
+    if (method === "item/mcpToolCall/progress") {
+      const note = ToolProgress.safeParse(params);
+      const call = note.success ? items.get(note.data.itemId) : undefined;
+      if (!note.success || note.data.turnId !== turnId || call?.type !== "mcpToolCall") return;
+      if (call.status === "completed" || call.status === "failed") return;
+      progress.set(call.id, note.data.message.slice(0, MAX_PROGRESS_CHARS));
       return;
     }
     const done = method === "turn/completed" ? TurnCompleted.safeParse(params) : undefined;
@@ -249,8 +323,29 @@ export const createTurn = (
         ),
     );
 
+  const live = (): TurnState => {
+    const text = [...texts].flatMap(([id, entry]) =>
+      entry.text ? [{ id, text: entry.text }] : [],
+    );
+    const tools = [...items.values()].flatMap((entry): Live["tools"] => {
+      if (entry.type !== "mcpToolCall") return [];
+      const status =
+        entry.status === "completed" || entry.status === "failed" ? entry.status : "running";
+      const message = status === "running" ? progress.get(entry.id) : undefined;
+      return [
+        {
+          id: entry.id,
+          tool: entry.tool,
+          status,
+          ...(message ? { message } : {}),
+        },
+      ];
+    });
+    return { status: "running", text, tools };
+  };
+
   return {
-    state: () => state,
+    state: (): TurnState => (state.status === "done" ? state : live()),
     interrupt,
     /** Session teardown: interrupt (now or once the turn id is known), stop the timer, end the turn. */
     release: async () => {
@@ -262,9 +357,8 @@ export const createTurn = (
       if (method === DISCONNECTED) return finish("disconnected");
       if (state.status === "done") return;
       if (turnId) return handle(method, params);
-      // only item start/completion and turn/completed matter on replay; deltas and usage must not fill the buffer
-      if (method !== "item/started" && method !== "item/completed" && method !== "turn/completed")
-        return;
+      // only authoritative events matter on replay; chatty deltas, progress and usage must not fill the buffer
+      if (!REPLAYED.has(method)) return;
       early.push([method, params]);
       earlyBytes += jsonBytes(params);
       // fail closed rather than silently evict: an id that never arrives leaves the outcome unknown

@@ -1,7 +1,7 @@
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import type { Approval } from "@/lib/agent/codex-app-server-spike/approvals";
 import type { Poll } from "@/lib/agent/codex-app-server-spike/gateway";
-import type { Item, TurnOutcome } from "@/lib/agent/codex-app-server-spike/turn";
+import type { Item, Live, TurnOutcome } from "@/lib/agent/codex-app-server-spike/turn";
 
 type Content = Exclude<ThreadMessageLike["content"], string>[number];
 
@@ -12,6 +12,8 @@ export type TurnView = {
   /** Frozen with `outcome` when the turn settles, so widget identity never changes afterwards. */
   items: readonly Item[];
   outcome?: TurnOutcome | undefined;
+  /** Latest bounded progress of the running turn; dropped when the turn settles. */
+  live?: Live | undefined;
   /** Approvals first seen while this turn was current, in arrival order, so a resolved one stays visible. */
   seen: readonly Approval[];
 };
@@ -92,6 +94,20 @@ const itemPart = (item: Item): Content =>
         },
       };
 
+const livePart = (live: Live): Content[] => [
+  ...live.text.map((entry): Content => ({ type: "text", text: entry.text })),
+  ...live.tools.map((tool): Content => ({
+    type: "tool-call",
+    toolCallId: tool.id,
+    toolName: tool.tool,
+    args: {},
+    ...(tool.status === "running"
+      ? {}
+      : { result: tool.status, isError: tool.status === "failed" }),
+    ...(tool.message ? { argsText: tool.message } : {}),
+  })),
+];
+
 const limitReached = (view: View) =>
   view.poll !== undefined &&
   view.poll.maxTurns > 0 &&
@@ -143,12 +159,19 @@ export const applyPoll = (prev: View, poll: Poll): View => {
       : [...prev.turns, { seq: poll.seq, items: [], seen: [] }];
   const current = turns.at(-1);
   if (!current) return prev;
-  const done =
-    poll.turn?.status === "done" && current.outcome === undefined ? poll.turn : undefined;
+  const open = current.outcome === undefined ? poll.turn : undefined;
+  const done = open?.status === "done" ? open : undefined;
+  const live =
+    open?.status === "running" ? { text: open.text ?? [], tools: open.tools ?? [] } : undefined;
   turns[turns.length - 1] = {
     ...current,
     seen: [...current.seen, ...fresh.filter((a) => a.kind === "elicitation")],
-    ...(done ? { items: done.items, outcome: done.outcome } : {}),
+    ...(done ? { items: done.items, outcome: done.outcome, live: undefined } : {}),
+    ...(live
+      ? {
+          live: JSON.stringify(live) === JSON.stringify(current.live) ? current.live : live,
+        }
+      : {}),
   };
   return { ...prev, poll, turns, ops: [...prev.ops, ...ops] };
 };
@@ -157,6 +180,7 @@ const turnMessages = (turn: TurnView, view: View, isLast: boolean): ThreadMessag
   const content: Content[] = [
     ...turn.seen.map((item) => approvalPart(item, view)),
     ...turn.items.map(itemPart),
+    ...(turn.live && !turn.outcome ? livePart(turn.live) : []),
     ...outcomePart(turn),
     ...(isLast && view.error ? [{ type: "text" as const, text: view.error }] : []),
     ...(isLast && limitReached(view)

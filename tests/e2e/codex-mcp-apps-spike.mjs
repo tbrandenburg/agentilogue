@@ -497,6 +497,42 @@ const continuityLeg = async () => {
     await mkdir(".playwright-mcp", { recursive: true });
     await page.screenshot({ path: ".playwright-mcp/issue-153-multi-turn.png" });
     console.log("PASS multi-turn continuity: 1 thread/start, 3 turn/start, stale/foreign rejected");
+    // live progress: a slow fourth turn shows stable intermediate text and tool status before completion
+    await page.getByRole("textbox").fill("delta");
+    await send.click();
+    await page.getByText("drafting the plan", { exact: true }).waitFor({ timeout: 3_000 });
+    await page.getByText("1 tool call").waitFor({ timeout: 3_000 });
+    assert.equal(
+      await page.getByText(/^reply 4 remembers/).count(),
+      0,
+      "final text is not shown early",
+    );
+    assert.equal(await page.getByText("reply 3 remembers: alpha | beta | gamma").count(), 1);
+    await page.getByText(/^reply 4 remembers/).waitFor({ timeout: 20_000 });
+    assert.equal(
+      await page.getByText("drafting the plan").count(),
+      0,
+      "live text replaced by the final reply",
+    );
+    assert.equal(await page.getByText(/^reply 4 remembers/).count(), 1, "final reply shown once");
+    for (const earlier of [
+      "alpha",
+      "reply 1 remembers: alpha",
+      "reply 3 remembers: alpha | beta | gamma",
+    ])
+      assert.equal(
+        await page.getByText(earlier, { exact: true }).count(),
+        1,
+        `${earlier} kept once`,
+      );
+    assert.equal(
+      (await readFile(join(root, "home/calls.log"), "utf8"))
+        .split("\n")
+        .filter((m) => m === "turn/start").length,
+      4,
+      "no extra native start",
+    );
+    console.log("PASS live progress: intermediate text and tool status before the final reply");
   } finally {
     await browser?.close();
     dev?.stop();

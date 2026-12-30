@@ -35,5 +35,20 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     send({ method: "turn/completed", params: { threadId: "th-fake", turn: { id: "turn-2", status: "completed" } } });
   }
   answer();
+  if (n === 4) {
+    // slow native turn: live text and tool progress first, authoritative completion 2.5 s later
+    const base = { threadId: "th-fake", turnId: "turn-4" };
+    const tool = { type: "mcpToolCall", id: "call-4", server: "fixture", tool: "show_counter", result: null };
+    setTimeout(() => {
+      send({ method: "item/agentMessage/delta", params: { ...base, itemId: "m4", delta: "drafting " } });
+      send({ method: "item/agentMessage/delta", params: { ...base, itemId: "m4", delta: "the plan" } });
+      send({ method: "item/started", params: { ...base, item: { ...tool, status: "inProgress" } } });
+      send({ method: "item/mcpToolCall/progress", params: { ...base, itemId: "call-4", message: "rendering section 2" } });
+    }, 100);
+    return setTimeout(() => {
+      send({ method: "item/completed", params: { ...base, item: { ...tool, status: "failed", error: { message: "fixture ends" } } } });
+      notes.forEach(send);
+    }, 4000);
+  }
   setTimeout(() => notes.forEach(send), n === 3 ? 1500 : 200);
 });
