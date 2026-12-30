@@ -41,7 +41,13 @@ const outcome = (
   toolStatus?: "unknown" | "failed" | "completed",
   toolError?: string,
   turnStatus = "completed",
-): TurnOutcome => ({ turnStatus, toolStatus, toolError, approvals: [], uriSource: undefined });
+): TurnOutcome => ({
+  turnStatus,
+  toolStatus,
+  toolError,
+  approvals: [],
+  uriSource: undefined,
+});
 const running = (seq: number, approvals: Poll["approvals"] = []): Poll => ({
   approvals,
   turn: { status: "running" },
@@ -73,7 +79,10 @@ describe("codex thread projection", () => {
   it("marks a pending approval requires-action with no result", () => {
     const view = applyPoll(base, running(1, [elicitation]));
     const assistant = project(view)[1];
-    assert.deepEqual(assistant?.status, { type: "requires-action", reason: "tool-calls" });
+    assert.deepEqual(assistant?.status, {
+      type: "requires-action",
+      reason: "tool-calls",
+    });
     assert.equal(parts(assistant)[0]?.approval?.id, "a1");
     assert.equal(parts(assistant)[0]?.result, undefined);
     assert.equal(isRunning(view), true);
@@ -114,7 +123,9 @@ describe("codex thread projection", () => {
     const view = applyPoll(base, doneAt(1, [reply("m1", "see"), app("c1"), reply("m2", "done")]));
     const content = parts(project(view)[1]);
     assert.equal(content[0]?.text, "see");
-    assert.deepEqual(content[1]?.mcp, { app: { resourceUri: "ui://x", serverId: "fixture" } });
+    assert.deepEqual(content[1]?.mcp, {
+      app: { resourceUri: "ui://x", serverId: "fixture" },
+    });
     assert.equal(content[2]?.text, "done");
   });
 });
@@ -196,7 +207,11 @@ describe("codex multi-turn projection", () => {
   });
 
   it("given an app approval first seen after a newer turn started, then it is session-level, not that turn's", () => {
-    const appCall = { ...elicitation, id: "op1", kind: "app-tool-call" as const };
+    const appCall = {
+      ...elicitation,
+      id: "op1",
+      kind: "app-tool-call" as const,
+    };
     const view = applyPoll(second, running(2, [appCall]));
     assert.deepEqual(view.turns[1]?.seen, []);
     assert.deepEqual(
@@ -213,7 +228,11 @@ describe("codex multi-turn projection", () => {
   });
 
   it("given the conversation limit, then the composer stays off and the thread says why without evicting widgets", () => {
-    const full = applyPoll(settled, { ...doneAt(1, [app("c1")]), seq: 1, maxTurns: 1 });
+    const full = applyPoll(settled, {
+      ...doneAt(1, [app("c1")]),
+      seq: 1,
+      maxTurns: 1,
+    });
     assert.equal(canSendNext(full), false);
     const messages = project(full);
     assert.deepEqual(
@@ -240,5 +259,76 @@ describe("codex multi-turn projection", () => {
       next.turns[0]?.seen.map((a) => a.id),
       ["a1"],
     );
+  });
+
+  describe("live progress", () => {
+    const live = (
+      seq: number,
+      text: string[] = [],
+      tools: { id: string; status: "running" | "completed" }[] = [],
+    ): Poll => ({
+      ...running(seq),
+      turn: {
+        status: "running",
+        text: text.map((t, i) => ({ id: `m${i}`, text: t })),
+        tools: tools.map((t) => ({ ...t, tool: "show_counter" })),
+      },
+    });
+
+    it("given deltas in running polls, then the same assistant message grows while still running", () => {
+      const first = applyPoll(base, live(1, ["Hel"]));
+      const second = applyPoll(first, live(1, ["Hello"]));
+      assert.equal(project(first)[1]?.id, "assistant-1");
+      assert.equal(project(second)[1]?.id, "assistant-1");
+      assert.deepEqual(parts(project(second)[1]), [{ type: "text", text: "Hello" }]);
+      assert.deepEqual(project(second)[1]?.status, { type: "running" });
+    });
+
+    it("given an unchanged poll, then the live object keeps its identity", () => {
+      const first = applyPoll(base, live(1, ["Hel"]));
+      assert.equal(applyPoll(first, live(1, ["Hel"])).turns[0]?.live, first.turns[0]?.live);
+    });
+
+    it("given the final poll, then the authoritative text is shown once with no live residue", () => {
+      const view = applyPoll(applyPoll(base, live(1, ["Hel"])), doneAt(1, [reply("m0", "Hello")]));
+      assert.deepEqual(parts(project(view)[1]), [{ type: "text", text: "Hello" }]);
+      assert.equal(view.turns[0]?.live, undefined);
+      assert.equal(applyPoll(view, live(1, ["stale"])).turns[0]?.live, undefined);
+    });
+
+    it("given a running tool then completion, then the call is pending first and never stale after settling", () => {
+      const running1 = applyPoll(base, live(1, [], [{ id: "c1", status: "running" }]));
+      assert.equal(parts(project(running1)[1])[0]?.result, undefined);
+      const settled = applyPoll(running1, doneAt(1, [app("c1")]));
+      assert.equal(parts(project(settled)[1]).length, 1);
+      assert.notEqual(parts(project(settled)[1])[0]?.mcp, undefined);
+    });
+
+    it("given a next turn with progress, then the previous turn and its widget keep identity", () => {
+      const first = applyPoll(base, doneAt(1, [app("c1")]));
+      const before = project(first)[1];
+      const next = applyPoll(
+        { ...first, turns: [...first.turns, turn(2)] },
+        live(2, ["thinking aloud"]),
+      );
+      assert.equal(next.turns[0], first.turns[0]);
+      assert.equal(parts(project(next)[1])[0]?.result, parts(before)[0]?.result);
+      assert.deepEqual(parts(project(next)[3]), [{ type: "text", text: "thinking aloud" }]);
+    });
+
+    it("given a stale poll from an earlier turn, then it cannot mutate the view", () => {
+      const view = applyPoll(applyPoll(base, doneAt(1, [])), live(2, ["new"]));
+      assert.equal(applyPoll(view, live(1, ["old"])), view);
+    });
+
+    it("given live progress, then no approval is created or resurrected", () => {
+      const view = applyPoll(base, live(1, ["Allow? yes"], [{ id: "c1", status: "running" }]));
+      assert.deepEqual(view.turns[0]?.seen, []);
+      assert.deepEqual(view.ops, []);
+      assert.equal(
+        parts(project(view)[1]).some((part) => part.approval),
+        false,
+      );
+    });
   });
 });
