@@ -29,7 +29,7 @@ const gateway: McpAppsGateway = {
   poll: (token, owner) => {
     if (token !== "good" || owner !== "http://127.0.0.1:8143")
       throw new Denied("unknown session", 403);
-    return { approvals: [], turn: undefined, seq: 0, canContinue: false };
+    return { approvals: [], turn: undefined, seq: 0, canContinue: false, maxTurns: 8 };
   },
   resolve: (...args) => {
     seen.push(args);
@@ -312,7 +312,7 @@ it("offers the preview locally and accepts remote origins only with explicit pro
       built++;
       return {
         ...gateway,
-        poll: () => ({ approvals: [], turn: undefined, seq: 0, canContinue: false }),
+        poll: () => ({ approvals: [], turn: undefined, seq: 0, canContinue: false, maxTurns: 8 }),
       };
     });
     const proxy = {

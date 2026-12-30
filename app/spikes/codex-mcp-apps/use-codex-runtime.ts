@@ -53,7 +53,7 @@ export function useCodexRuntime(fixture: boolean, canSend: boolean) {
     return () => observer.disconnect();
   }, []);
   const [token, setToken] = useState<string>();
-  const [view, setView] = useState<View>({ turns: [], answers: new Map() });
+  const [view, setView] = useState<View>({ turns: [], ops: [], answers: new Map() });
   const tokenRef = useRef<string | undefined>(undefined);
   tokenRef.current = token;
   const starting = useRef(false);

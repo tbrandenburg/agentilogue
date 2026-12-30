@@ -18,6 +18,8 @@ export type TurnView = {
 export type View = {
   turns: readonly TurnView[];
   poll?: Poll | undefined;
+  /** App-initiated approvals: the stock renderer gives no widget origin, so they belong to the session. */
+  ops: readonly Approval[];
   /** Local user decisions by approval id; a vanished approval without one timed out or was cancelled. */
   answers: ReadonlyMap<string, boolean>;
   error?: string | undefined;
@@ -90,6 +92,12 @@ const itemPart = (item: Item): Content =>
         },
       };
 
+const limitReached = (view: View) =>
+  view.poll !== undefined &&
+  view.poll.maxTurns > 0 &&
+  view.poll.seq >= view.poll.maxTurns &&
+  !isRunning(view);
+
 const settledTurn = (turn: TurnView | undefined) => turn?.outcome !== undefined || turn?.seq === 0;
 
 // A deterministic rejection (nothing started) removes the optimistic turn so the composer is usable again.
@@ -113,7 +121,8 @@ export const canSendNext = (view: View): boolean => {
     last.seq > 0 &&
     last.outcome !== undefined &&
     view.poll?.canContinue === true &&
-    view.poll.seq === last.seq
+    view.poll.seq === last.seq &&
+    view.poll.seq < view.poll.maxTurns
   );
 };
 
@@ -123,8 +132,11 @@ export const canSendNext = (view: View): boolean => {
 export const applyPoll = (prev: View, poll: Poll): View => {
   const last = prev.turns.at(-1);
   if (last && poll.seq < last.seq) return prev;
-  const known = new Set(prev.turns.flatMap((turn) => turn.seen.map((a) => a.id)));
+  const known = new Set([...prev.turns.flatMap((turn) => turn.seen), ...prev.ops].map((a) => a.id));
   const fresh = poll.approvals.filter((a) => !known.has(a.id));
+  // Only a model elicitation is bound (by native turn id) to the current turn; an app call may come from
+  // any earlier widget, so it is never attributed to whichever turn happens to be latest.
+  const ops = fresh.filter((a) => a.kind !== "elicitation");
   const turns: TurnView[] =
     last && last.seq === poll.seq
       ? [...prev.turns]
@@ -135,21 +147,26 @@ export const applyPoll = (prev: View, poll: Poll): View => {
     poll.turn?.status === "done" && current.outcome === undefined ? poll.turn : undefined;
   turns[turns.length - 1] = {
     ...current,
-    seen: [...current.seen, ...fresh],
+    seen: [...current.seen, ...fresh.filter((a) => a.kind === "elicitation")],
     ...(done ? { items: done.items, outcome: done.outcome } : {}),
   };
-  return { ...prev, poll, turns };
+  return { ...prev, poll, turns, ops: [...prev.ops, ...ops] };
 };
 
 const turnMessages = (turn: TurnView, view: View, isLast: boolean): ThreadMessageLike[] => {
-  const before = turn.seen.filter((item) => item.kind === "elicitation");
-  const after = turn.seen.filter((item) => item.kind !== "elicitation");
   const content: Content[] = [
-    ...before.map((item) => approvalPart(item, view)),
+    ...turn.seen.map((item) => approvalPart(item, view)),
     ...turn.items.map(itemPart),
     ...outcomePart(turn),
-    ...after.map((item) => approvalPart(item, view)),
     ...(isLast && view.error ? [{ type: "text" as const, text: view.error }] : []),
+    ...(isLast && limitReached(view)
+      ? [
+          {
+            type: "text" as const,
+            text: `Conversation limit reached (${view.poll?.maxTurns} turns). Start a new chat to continue.`,
+          },
+        ]
+      : []),
   ];
   const requiresAction = turn.seen.some((a) =>
     view.poll?.approvals.some((open) => open.id === a.id),
@@ -182,6 +199,21 @@ const turnMessages = (turn: TurnView, view: View, isLast: boolean): ThreadMessag
   ];
 };
 
-// Model-initiated approvals come before the app they gate; app-initiated ones come after it.
-export const project = (view: View): ThreadMessageLike[] =>
-  view.turns.flatMap((turn, index) => turnMessages(turn, view, index === view.turns.length - 1));
+const opsMessage = (view: View): ThreadMessageLike[] =>
+  view.ops.length === 0
+    ? []
+    : [
+        {
+          id: "session-approvals",
+          role: "assistant",
+          content: view.ops.map((item) => approvalPart(item, view)),
+          status: view.ops.some((a) => view.poll?.approvals.some((open) => open.id === a.id))
+            ? { type: "requires-action", reason: "tool-calls" }
+            : { type: "complete", reason: "stop" },
+        },
+      ];
+
+export const project = (view: View): ThreadMessageLike[] => [
+  ...view.turns.flatMap((turn, index) => turnMessages(turn, view, index === view.turns.length - 1)),
+  ...opsMessage(view),
+];

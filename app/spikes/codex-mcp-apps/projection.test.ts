@@ -29,7 +29,7 @@ const turn = (seq: number, extra: Partial<TurnView> = {}): TurnView => ({
   seen: [],
   ...extra,
 });
-const base: View = { turns: [turn(1)], answers: new Map() };
+const base: View = { turns: [turn(1)], ops: [], answers: new Map() };
 const elicitation = {
   id: "a1",
   kind: "elicitation" as const,
@@ -47,12 +47,14 @@ const running = (seq: number, approvals: Poll["approvals"] = []): Poll => ({
   turn: { status: "running" },
   seq,
   canContinue: false,
+  maxTurns: 8,
 });
 const doneAt = (seq: number, items: Item[], out = outcome()): Poll => ({
   approvals: [],
   turn: { status: "done", outcome: out, items },
   seq,
   canContinue: true,
+  maxTurns: 8,
 });
 const app = (id: string): Item => ({
   type: "app",
@@ -178,7 +180,7 @@ describe("codex multi-turn projection", () => {
   });
 
   it("enables the composer only after the exact current turn settled and the server says continue", () => {
-    assert.equal(canSendNext({ turns: [], answers: new Map() }), true);
+    assert.equal(canSendNext({ turns: [], ops: [], answers: new Map() }), true);
     assert.equal(canSendNext(base), false);
     assert.equal(canSendNext(applyPoll(base, running(1))), false);
     assert.equal(canSendNext(settled), true);
@@ -188,8 +190,39 @@ describe("codex multi-turn projection", () => {
     const unsafe = applyPoll(base, {
       ...doneAt(1, [], outcome(undefined, undefined, "timed-out")),
       canContinue: false,
+      maxTurns: 8,
     });
     assert.equal(canSendNext(unsafe), false);
+  });
+
+  it("given an app approval first seen after a newer turn started, then it is session-level, not that turn's", () => {
+    const appCall = { ...elicitation, id: "op1", kind: "app-tool-call" as const };
+    const view = applyPoll(second, running(2, [appCall]));
+    assert.deepEqual(view.turns[1]?.seen, []);
+    assert.deepEqual(
+      view.ops.map((a) => a.id),
+      ["op1"],
+    );
+    assert.equal(view.turns[0], second.turns[0]);
+    const messages = project(view);
+    assert.deepEqual(
+      messages.map((m) => m.id),
+      ["user-1", "assistant-1", "user-2", "session-approvals"],
+    );
+    assert.equal(parts(messages.at(-1))[0]?.approval?.id, "op1");
+  });
+
+  it("given the conversation limit, then the composer stays off and the thread says why without evicting widgets", () => {
+    const full = applyPoll(settled, { ...doneAt(1, [app("c1")]), seq: 1, maxTurns: 1 });
+    assert.equal(canSendNext(full), false);
+    const messages = project(full);
+    assert.deepEqual(
+      messages.map((m) => m.id),
+      ["user-1", "assistant-1"],
+    );
+    const content = parts(messages[1]);
+    assert.ok(content.some((part) => part.mcp));
+    assert.match(String(content.at(-1)?.text), /Conversation limit reached \(1 turns\)/);
   });
 
   it("adopts a turn the server reports beyond the optimistic one instead of dropping it", () => {

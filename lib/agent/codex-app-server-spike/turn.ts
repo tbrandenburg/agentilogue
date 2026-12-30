@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { RpcClient } from "./client";
 import type { Approvals, DecidedBy, Decision } from "./approvals";
-import { Denied, TurnStarted, capped } from "./policy";
+import { Denied, MAX_RESPONSE_BYTES, TurnStarted, capped, jsonBytes } from "./policy";
 
 const McpToolCallItem = z.object({
   type: z.literal("mcpToolCall"),
@@ -54,6 +54,8 @@ export const DISCONNECTED = "app-server/disconnected";
 export const TURN_TIMEOUT_MS = 90_000;
 export const MAX_APPROVAL_ARGUMENT_BYTES = 4096;
 export const MAX_EARLY_NOTIFICATIONS = 64;
+/** Retained per turn: items and bytes (same byte limit as a gateway response). Overflow ends the turn as unknown. */
+export const MAX_TURN_ITEMS = 16;
 /** Only a native terminal status (or a rejected start) proves nothing more will run on the thread. */
 export const SAFE_TURN_STATUSES = ["completed", "failed", "interrupted"];
 
@@ -103,6 +105,7 @@ export const createTurn = (
     z.infer<typeof McpToolCallItem> | z.infer<typeof AgentMessageItem>
   >();
   const early: [string, unknown][] = [];
+  let earlyBytes = 0;
   let turnId: string | undefined;
   let state: TurnState = { status: "running" };
   let stopRequested = false;
@@ -182,15 +185,32 @@ export const createTurn = (
       if (turnId) void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
     }
   };
+  // Fail closed when retained data exceeds its bounds: the outcome is unknown, nothing buffered is ever
+  // replayed, and the native turn gets one best-effort interrupt (now, or once its id is known).
+  const abort = () => {
+    if (state.status === "done") return;
+    early.length = 0;
+    stopRequested = true;
+    finish("unknown");
+    if (turnId) void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
+  };
+  const keep = (entry: z.infer<typeof McpToolCallItem> | z.infer<typeof AgentMessageItem>) => {
+    if (
+      (!items.has(entry.id) && items.size >= MAX_TURN_ITEMS) ||
+      jsonBytes(entry) > MAX_RESPONSE_BYTES
+    )
+      return abort();
+    items.set(entry.id, entry);
+  };
   const handle = (method: string, params: unknown) => {
     if (method === "item/started" || method === "item/completed") {
       const note = ItemNote.safeParse(params);
       if (!note.success || note.data.turnId !== turnId) return;
       const call = McpToolCallItem.safeParse(note.data.item);
-      if (call.success) return void items.set(call.data.id, call.data);
+      if (call.success) return keep(call.data);
       const text =
         method === "item/completed" ? AgentMessageItem.safeParse(note.data.item) : undefined;
-      if (text?.success) items.set(text.data.id, text.data);
+      if (text?.success) keep(text.data);
       return;
     }
     const done = method === "turn/completed" ? TurnCompleted.safeParse(params) : undefined;
@@ -210,7 +230,8 @@ export const createTurn = (
         if (!parsed.success) return finish("unknown");
         turnId = parsed.data.turn.id;
         idKnown();
-        early.splice(0).forEach(([method, params]) => handle(method, params));
+        if (state.status === "running")
+          early.splice(0).forEach(([method, params]) => handle(method, params));
         if (stopRequested)
           void rpc.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
       },
@@ -238,14 +259,17 @@ export const createTurn = (
       if (method !== "item/started" && method !== "item/completed" && method !== "turn/completed")
         return;
       early.push([method, params]);
+      earlyBytes += jsonBytes(params);
       // fail closed rather than silently evict: an id that never arrives leaves the outcome unknown
-      if (early.length > MAX_EARLY_NOTIFICATIONS) finish("unknown");
+      if (early.length > MAX_EARLY_NOTIFICATIONS || earlyBytes > MAX_RESPONSE_BYTES) abort();
     },
     elicit: async (params: unknown) => {
       const ask = Elicitation.parse(params);
+      // Codex 0.180.0 makes turnId nullable ("if app-server could correlate one"): an unbound request
+      // cannot be attributed to this turn rather than an earlier one, so it is declined.
       if (ask.turnId) await ready;
-      // late, foreign-turn or over-limit requests are declined, never queued on a finished turn
-      if (state.status === "done" || (ask.turnId && ask.turnId !== turnId))
+      // late, foreign-turn, unbound or over-limit requests are declined, never queued on a finished turn
+      if (state.status === "done" || !ask.turnId || ask.turnId !== turnId)
         return { action: "decline", content: null, _meta: null };
       const tool = ask._meta?.tool_name;
       // this host cannot render a form: decline honestly instead of accepting with empty content

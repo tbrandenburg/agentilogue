@@ -276,25 +276,31 @@ describe("native Codex App Server MCP Apps gateway", { skip: !hasCodex }, () => 
     await assert.rejects(capped.start(O, "fixture", "show_counter"), denied(429));
   });
 
-  it("caps pending approvals per session before asking Codex anything", async () => {
-    const calls: string[] = [];
-    const spy: RpcClient = {
-      ...rpc,
-      request: (method, params) => (calls.push(method), rpc.request(method, params)),
-    };
-    const api = createMcpAppsGateway(spy, "/tmp/opencode");
-    const { token } = await api.start(O, "fixture", "show_counter");
-    const open = Array.from({ length: 5 }, () => api.handle(token, O, call("increment")));
-    open.forEach((pending) => pending.catch(() => undefined));
-    for (let i = 0; i < 100 && api.poll(token, O).approvals.length < 5; i += 1) await tick(20);
-    assert.equal(api.poll(token, O).approvals.length, 5);
-    const before = calls.filter((method) => method === "mcpServerStatus/list").length;
-    await assert.rejects(api.handle(token, O, call("increment")), denied(429));
-    assert.equal(api.poll(token, O).approvals.length, 5);
-    assert.equal(calls.filter((method) => method === "mcpServerStatus/list").length, before);
-    await api.end(token, O);
-    await Promise.allSettled(open);
-  });
+  it(
+    "caps pending approvals per session before asking Codex anything",
+    { timeout: 60_000 },
+    async () => {
+      const calls: string[] = [];
+      const spy: RpcClient = {
+        ...rpc,
+        request: (method, params) => (calls.push(method), rpc.request(method, params)),
+      };
+      const api = createMcpAppsGateway(spy, "/tmp/opencode");
+      const { token } = await api.start(O, "fixture", "show_counter");
+      const open = Array.from({ length: 5 }, () => api.handle(token, O, call("increment")));
+      open.forEach((pending) => pending.catch(() => undefined));
+      // Each call first does a real mcpServerStatus/list on the shared app-server; under parallel load that
+      // queue took >2s, so wait on the condition (bounded by the test timeout), not on a fixed budget.
+      for (let i = 0; i < 1000 && api.poll(token, O).approvals.length < 5; i += 1) await tick(20);
+      assert.equal(api.poll(token, O).approvals.length, 5);
+      const before = calls.filter((method) => method === "mcpServerStatus/list").length;
+      await assert.rejects(api.handle(token, O, call("increment")), denied(429));
+      assert.equal(api.poll(token, O).approvals.length, 5);
+      assert.equal(calls.filter((method) => method === "mcpServerStatus/list").length, before);
+      await api.end(token, O);
+      await Promise.allSettled(open);
+    },
+  );
 
   it("ending before turn/start answers still interrupts the turn that then starts", async () => {
     const calls: string[] = [];
